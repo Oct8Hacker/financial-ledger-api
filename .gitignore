@@ -1,0 +1,23 @@
+# Obsidian: personal workspace state (causes merge conflicts)
+**/.obsidian/workspace*.json
+/.obsidian/
+brain/.obsidian/cache
+brain/.obsidian/plugins/
+brain/.trash/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
