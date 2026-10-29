@@ -26,7 +26,13 @@ KEBAB_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 def is_date(value):
     if isinstance(value, dt.date):
         return True
-    return isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) is not None
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return False
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def main():
@@ -54,7 +60,7 @@ def main():
             errors.append(f"{where}: status '{meta.get('status')}' is not one of {sorted(STATUSES)}")
         for field in ("created", "updated"):
             if field in meta and not is_date(meta[field]):
-                errors.append(f"{where}: '{field}' must be a date in YYYY-MM-DD format")
+                errors.append(f"{where}: '{field}' must be a real date in YYYY-MM-DD format")
         for field in LIST_FIELDS:
             if field in meta and not isinstance(meta[field], list):
                 errors.append(f"{where}: '{field}' must be a list, e.g. {field}: []")
@@ -70,8 +76,8 @@ def main():
         links = wikilinks(body)
         for target in sorted(links - names):
             errors.append(f"{where}: broken link [[{target}]]")
-        if path.stem not in NO_LINK_REQUIRED and not links:
-            errors.append(f"{where}: note has no [[wikilinks]] (SB-1 requires at least one)")
+        if path.stem not in NO_LINK_REQUIRED and not links - {path.stem}:
+            errors.append(f"{where}: note has no [[wikilinks]] to another note (SB-1 requires at least one)")
 
     for message in warnings:
         print(f"WARNING  {message}")

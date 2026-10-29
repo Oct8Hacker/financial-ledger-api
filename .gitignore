@@ -1,6 +1,6 @@
 # Obsidian: personal workspace state (causes merge conflicts)
-brain/.obsidian/workspace.json
-brain/.obsidian/workspace-mobile.json
+**/.obsidian/workspace*.json
+/.obsidian/
 brain/.obsidian/cache
 brain/.obsidian/plugins/
 brain/.trash/
@@ -20,3 +20,4 @@ Thumbs.db
 __pycache__/
 *.pyc
 .ruff_cache/
+.pytest_cache/

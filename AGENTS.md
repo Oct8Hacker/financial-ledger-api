@@ -30,6 +30,7 @@ docs/              ← SRS, design docs, ADRs (docs/adr/), traceability matrix  
 src/  tests/       ← code and tests                                            [after stack decision]
 .github/workflows/ ← CI: validates brain and skills, lint, secret scan; build/test after stack decision
 scripts/           ← repo tooling (brain and skill validators)
+tests/             ← tests (currently: validator regression tests)
 ```
 
 **Before opening a PR**, run the same checks CI runs:
@@ -38,6 +39,7 @@ scripts/           ← repo tooling (brain and skill validators)
 pip install -r scripts/requirements.txt
 python scripts/validate_skills.py
 python scripts/validate_brain.py
+python -m pytest -q tests
 ```
 
 ## 3. Ground rules (apply to humans and AI)
@@ -111,9 +113,20 @@ Append one line per run to `brain/log.md`, newest at the bottom:
 
 ## 5. Team
 
-| Role | Track | Member |
+| Member | GitHub |
+|---|---|
+| Aryan Khadgi | [`Oct8Hacker`](https://github.com/Oct8Hacker) |
+| Om | [`OmAghera`](https://github.com/OmAghera) |
+| Taneesh | [`Taneesh-Bhojawala`](https://github.com/Taneesh-Bhojawala) |
+| Hrishabh | [`coDEmaVEriCK06`](https://github.com/coDEmaVEriCK06) |
+
+Use the GitHub username in every note's `author` field.
+
+**Tracks** (each member is the primary reviewer for their track; assignment to be agreed by the team):
+
+| Role | Track | Owner |
 |---|---|---|
-| P1 | Ledger & database core | _TBD_ |
-| P2 | API, validation & security | _TBD_ |
-| P3 | Testing & CI | _TBD_ |
-| P4 | Docs, brain & skills | _TBD_ |
+| P1 | Ledger & database core | _to be assigned_ |
+| P2 | API, validation & security | _to be assigned_ |
+| P3 | Testing & CI | _to be assigned_ |
+| P4 | Docs, brain & skills | _to be assigned_ |

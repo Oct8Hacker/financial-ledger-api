@@ -1,7 +1,7 @@
 ---
 title: Brain Index
 type: meta
-author: TBD
+author: Oct8Hacker
 created: 2026-10-29
 updated: 2026-10-29
 tags: [index]
