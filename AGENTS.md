@@ -28,7 +28,16 @@ brain/             ← the team's second brain (Obsidian vault)
 skills/            ← agent skills (one folder per skill, each with SKILL.md)
 docs/              ← SRS, design docs, ADRs (docs/adr/), traceability matrix   [Stage 1–2]
 src/  tests/       ← code and tests                                            [after stack decision]
-.github/workflows/ ← CI                                                        [Stage 1]
+.github/workflows/ ← CI: validates brain and skills, lint, secret scan; build/test after stack decision
+scripts/           ← repo tooling (brain and skill validators)
+```
+
+**Before opening a PR**, run the same checks CI runs:
+
+```
+pip install -r scripts/requirements.txt
+python scripts/validate_skills.py
+python scripts/validate_brain.py
 ```
 
 ## 3. Ground rules (apply to humans and AI)

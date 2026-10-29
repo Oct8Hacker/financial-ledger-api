@@ -15,7 +15,7 @@ Answer from what the team has actually written down, and draft documents grounde
 1. **Read `brain/index.md`** to find candidate notes, then search `brain/` (titles, tags, `requirements`, body text).
 2. **Read** the relevant notes. Follow their `[[links]]` one level deep if needed.
 3. **Answer only from the brain.**
-   - Cite every claim with the note it came from, e.g. "Keys must be checked inside the transaction ([[idempotency-keys]])."
+   - Cite every claim with the note it came from, e.g. `Keys must be checked inside the transaction ([[idempotency-keys]]).`
    - If notes disagree, say so and cite both.
    - **If the brain doesn't cover it, say so clearly.** Don't fill the gap with outside knowledge unless the user asks, and label any such knowledge as "not from the brain". Suggest running `brain-ingest` on a source to fill the gap.
 4. End with a **"Notes used"** list.

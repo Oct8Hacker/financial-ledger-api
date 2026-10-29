@@ -1,0 +1,67 @@
+# CI skeleton (Stage 1). Runs on every PR and on every push to main.
+# Build and test are placeholders until the tech stack is chosen (see docs/adr/).
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-docs:
+    name: Validate brain notes and skills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Validate SKILL.md files
+        run: python scripts/validate_skills.py
+      - name: Validate brain notes (frontmatter, broken links)
+        run: python scripts/validate_brain.py
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.6.9
+      - name: Lint repository scripts
+        run: ruff check scripts
+      # TODO: lint application code once the stack is chosen.
+
+  secret-scan:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # gitleaks reads the PR's commit list
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scan the full history, not just the latest commit
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # TODO: replace with the real build and test commands once the stack ADR is accepted.
+      # Tests must run against an isolated, fresh test database (TQ-5).
+      - run: echo "No application code yet. Build and test steps are added after the stack decision."
