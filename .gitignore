@@ -1,0 +1,17 @@
+# Obsidian: personal workspace state (causes merge conflicts)
+brain/.obsidian/workspace.json
+brain/.obsidian/workspace-mobile.json
+brain/.obsidian/cache
+brain/.obsidian/plugins/
+brain/.trash/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Secrets
+.env
+.env.*
+!.env.example
