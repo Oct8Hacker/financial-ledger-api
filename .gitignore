@@ -1,8 +1,10 @@
-# Obsidian: personal workspace state (causes merge conflicts)
+# Obsidian: only the shared vault settings are tracked. Everything else Obsidian
+# writes (appearance, graph, plugins, workspace, cache) is personal and causes merge conflicts.
+brain/.obsidian/*
+!brain/.obsidian/app.json
+!brain/.obsidian/templates.json
 **/.obsidian/workspace*.json
 /.obsidian/
-brain/.obsidian/cache
-brain/.obsidian/plugins/
 brain/.trash/
 
 # OS / editor
