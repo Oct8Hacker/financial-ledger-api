@@ -1,0 +1,10 @@
+# Store text files with LF line endings for everyone (Windows, macOS, Linux),
+# whatever each person's core.autocrlf setting is. Stops whole-file diffs and merge conflicts.
+* text=auto eol=lf
+
+# Never touch binary files.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
