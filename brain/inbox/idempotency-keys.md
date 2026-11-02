@@ -35,6 +35,8 @@ A request between client and server can fail in three ways (Stripe):
 
 Without a key the client cannot tell cases 2 and 3 apart, so retrying risks a double charge. With a key, "retry until it succeeds" becomes safe for every case: the article calls this getting "exactly once" behaviour.
 
+**Limit (our observation):** this only holds **while the server still stores the key**. Once a key expires and is purged, a retry with it looks like a brand-new request and could post the transfer again. That is why the storage time must cover the client's retry window (Kumar, above), and why we add a permanent business reference on top (Decision 4).
+
 ### The IETF standard: Idempotency-Key header (draft)
 The IETF HTTPAPI working group is standardising the header. The version read here is **draft-08 (22 October 2026)**. It is still an Internet-Draft, which the document itself says should only be cited as "work in progress", so details may change. (IETF)
 
@@ -95,7 +97,7 @@ Stripe, Adyen, Dwolla, WorldPay and others use the `Idempotency-Key` header. Som
 - Retries become safe: after a timeout or server error the client can simply try again, which keeps error handling simple. (Kumar)
 - In payments and banking, it stops a customer being charged twice for one transaction. (Kumar)
 - **User experience:** if a user clicks "submit" twice, on purpose or by accident, only one resource or payment is created. The app feels forgiving. (Kumar)
-- **Developer experience:** the client needs only one simple rule for every failure ("retry with the same key until it succeeds"), instead of guessing whether each failure is safe to retry. (Stripe)
+- **Developer experience:** the client needs only one simple rule for every failure ("retry with the same key until it succeeds"), instead of guessing whether each failure is safe to retry. (Stripe) For us, that rule holds within the key's 24-hour retention window; see the limit above.
 - Implementation costs effort: storing keys and keeping them consistent needs planning, and idempotency should not be forced onto operations where it does not fit. (Kumar)
 
 ## How it applies to our project
@@ -103,16 +105,20 @@ Stripe, Adyen, Dwolla, WorldPay and others use the `Idempotency-Key` header. Som
 - **Error codes, following the IETF draft:**
   - **400** when the key is missing.
   - **422** when a key is reused with a different payload.
-  - **409** when the same request arrives while the first is still running.
+  - **409** when the same request arrives while the first is still running. This only happens with the claim-first design; with lock-and-wait the duplicate waits instead (see Decision 2 and Open questions).
 
   Each error uses an RFC 9457 problem body, which matches the error format in our draft v1 scope.
 - **Fingerprint (TQ-1):** store a fingerprint of the request body with each key and compare it on every retry. The draft allows a checksum of the whole payload. *Our choice, to confirm in an ADR:* a SHA-256 hash of the body.
-- **Validate the key format** (e.g. require a UUID) before any lookup. This blocks the injection and guessing attacks the draft warns about, and gives us a "malformed key" negative test (TQ-4).
-- **Composite lookup key:** the draft suggests combining the client's key with server-side client attributes. v1 has no per-user login, so *our idea, to confirm:* combine the key with the endpoint (and the source wallet), so the same key on two different operations cannot collide.
+- **Three separate protections**, which the draft's security section touches on but which are easy to mix up:
+  1. **Format validation (server):** check the key against our published format (e.g. a UUID) before any lookup. This stops **injection** and gives us a "malformed key" negative test (TQ-4). It does **not** stop guessing: a predictable value can still be a perfectly valid UUID.
+  2. **Unpredictable keys (client):** clients generate keys from a strong random source (e.g. UUID v4), never from counters or timestamps. This is what makes keys hard to **guess**. We state it in the API documentation (SE-7), but the server cannot enforce it.
+  3. **Authorization (server):** a stored response is only replayed to the **caller that created it**. The lookup includes the authenticated caller identity (in v1, the API key), not just the key. An endpoint or a wallet ID sent by the caller does not prove who the caller is.
+- **Key scope:** keys are unique **per caller**. In v1 there is a single admin API key, so this is effectively global, which matches the v1 draft's globally unique keys. The lookup does **not** include the endpoint or the source wallet. The endpoint and the whole body (including the source wallet) are covered by the stored fingerprint instead. So reusing a key with a different source wallet finds the old key, fails the fingerprint check and gets **422**; it can never start a second transfer. (This replaces an earlier idea of scoping the lookup to endpoint and source wallet, which OmAghera showed could let a reused key start a second transfer.)
 - **Publish our idempotency rules** (required header, key format, expiry, error codes) in the API documentation (SE-7). The draft says servers MUST do this.
 - Store the key together with its fingerprint, status and stored response, and replay that response on a retry (see Decisions below).
-- Save the key, the ledger entries and the stored response in **one database transaction**. Then a failure partway through (case 2) rolls everything back, and the retry safely starts over (FR-3, FR-4).
+- Save the ledger entries, the stored response and the key's `completed` status in **one database transaction**. Then a failure partway through (case 2) rolls everything back, and the retry safely starts over (FR-3, FR-4).
 - Keys expire after **24 hours** (see Decisions below).
+- **After the key expires**, a client with an uncertain outcome must **not** retry blindly. It looks the transfer up by its `reference_id` first (e.g. `GET /v1/transfers?reference_id=...`, *our proposal*). Even if it does retry, the UNIQUE `reference_id` stops a second transfer (Decision 4). We publish this in the API documentation (SE-7).
 - **`simulate-transfer` skill and our tests:** retry with the same key and check that the balance changes only once. Any retry loop we write should use exponential backoff with jitter, not a fixed delay.
 - **TQ-1 / TQ-4:**
   - Unit tests for fingerprint hashing and key handling.
@@ -120,21 +126,38 @@ Stripe, Adyen, Dwolla, WorldPay and others use the `Idempotency-Key` header. Som
     - A missing key gets 400.
     - A malformed key gets rejected.
     - The same key with a different body gets 422.
-    - Two concurrent requests with the same key: one 409, and the balance changes once.
+    - Two concurrent requests with the same key: **exactly one transfer posts** and the balance changes once. The second request gets either 409 (claim-first) or the replayed response (lock-and-wait), depending on the design the ADR picks.
+    - The same key with a different source wallet gets 422 (key scope above).
+    - The same `reference_id` with a different payload gets 422, even with a new key (Decision 4).
+  - **Acceptance test (lost response, suggested by OmAghera):** commit a transfer, simulate losing the response, then retry within the 24-hour window with the same key and payload. The retry returns the **original transfer ID**, and the ledger holds **exactly one debit/credit pair**.
+  - **After expiry:** retry the same operation with a new key but the same `reference_id`. The original transfer is returned, and the ledger still holds exactly one debit/credit pair.
 - The article's example sends `"amount": 100` without saying what unit it is. Our API must state that amounts are integer minor units (TQ-6).
 
 ## Decisions
 Proposed by Oct8Hacker after reviewing the sources. These are team decisions, not facts from the sources, and need confirming in the SRS and the idempotency ADR.
 
-1. **The key check and the transfer are one atomic operation.** Checking the key, posting the ledger entries and saving the response all happen in a single locked database transaction, so two identical requests can never both run. This resolves the flagged Medium claim below. The locking details depend on `database-locking` and `acid-transactions`.
-2. **Each stored key has a status**: `in_progress` or `completed`. A second request that finds `in_progress` gets 409, and one that finds `completed` gets the stored response replayed. So each stored key holds the key, the fingerprint, the status and the response.
+1. **The key check and the transfer are atomic.** Two identical requests can never both post a transfer: **exactly one transfer posts**, whichever design we choose. This resolves the flagged Medium claim below. Whether this is one locked transaction (lock-and-wait) or a committed claim row first (claim-first) is the open question below; the locking details depend on `database-locking` and `acid-transactions`.
+2. **Each stored key has a status**: `in_progress` or `completed`. A request that finds `completed` gets the stored response replayed. What a **concurrent** duplicate sees depends on the open question below: with lock-and-wait it waits and then gets the replayed response; with claim-first it gets **409** and retries later. Each stored key holds the key, the fingerprint, the status and the response.
 3. **Keys live for 24 hours**, and this is published in our API documentation, as the IETF draft requires. The sources give no specific number; 24 hours is our choice.
+4. **Every transfer carries a permanent business reference** (`reference_id`, e.g. an order ID), added after OmAghera's review of #6. It is our idea, not from the three sources:
+   - The client **must** send it, and it stays the same on every retry of the same operation.
+   - The `transfers` table has a **UNIQUE constraint** on it (per caller), and it **never expires**. Transfer rows are never deleted (FR-4), so this costs almost nothing.
+   - Same `reference_id` and same payload: return the **original transfer** (its original ID); never create a new one.
+   - Same `reference_id` but a different payload (amount, wallets, currency): **422**, like a fingerprint mismatch.
+
+   The two layers do different jobs:
+
+   | Layer | Lifetime | Job |
+   |---|---|---|
+   | `Idempotency-Key` | 24 hours | Replays the exact stored response; handles concurrent duplicates |
+   | `reference_id` | Forever | Guarantees one transfer per business operation, even after the key expires |
 
 ## Open questions
 - **Flagged claim (resolved by Decision 1):** the Medium article says idempotency "supports concurrency". On its own it does not: two identical requests could both run unless the key check and the transfer are atomic.
 - **Time-based keys (for team discussion):** the IETF draft allows a server to *require* time-based keys so they can be purged on expiry, but gives no format. Do we want this, or a UUID plus a server-side `created_at` timestamp for expiry?
+- **`reference_id` details (Decision 4):** should it be required on deposits too, or only transfers? What format and maximum length? Does a retry that finds an existing `reference_id` get 200 with the original transfer, or 409 that points to it?
 - Which fingerprint method: a hash of the raw body, or of selected fields? (A raw-body hash treats the same JSON with different spacing or key order as "different".)
-- **Lock-and-wait or claim-first?** With Decision 1 as written (one locked transaction), a second identical request just waits for the lock and then gets the replayed response, so it never sees `in_progress` and never gets 409. The alternative is **claim first**:
+- **Lock-and-wait or claim-first?** If Decision 1 is built as one locked transaction (lock-and-wait), a second identical request just waits for the lock and then gets the replayed response, so it never sees `in_progress` and never gets 409. The alternative is **claim first**:
   1. Insert the key row with status `in_progress` (a UNIQUE constraint makes this atomic) and commit straight away.
   2. Do the transfer, save the response and set `completed` in a second transaction.
 
