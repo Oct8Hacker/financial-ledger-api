@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-10-29
+updated: 2026-11-02
 tags: [log]
 requirements: []
 sources: []
@@ -17,3 +17,5 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 
 - 2026-10-29 | setup | Oct8Hacker (+ Claude) | Created vault skeleton, templates, index, brain skills | [[index]], [[stage-1-requirements]], [[second-brain-learning-path]]
 - 2026-11-01 | brain-ingest | OmAghera (+ Codex) | Ingested "Financial Accounting" | [[double-entry-bookkeeping]]
+- 2026-11-02 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Added the supplied SDLC PDF to resources and summarised its SB, SE, TQ-7 and TQ-8 requirements, team workflow and stage deliverables | [[sdlc-workflow-requirements]]
+- 2026-11-02 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Added the supplied Financial Ledger project PDF to resources and summarised FR-1 to FR-5, TQ-1 to TQ-6 and simulate-transfer; separated required outcomes from design choices | [[financial-ledger-project-requirements]]
