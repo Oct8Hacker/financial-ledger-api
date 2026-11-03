@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-03
+updated: 2026-11-04
 tags: [log]
 requirements: []
 sources: []
@@ -28,3 +28,8 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-03 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested Tiago Forte's Building a Second Brain guide for topic 18 and applied CODE to a transfer-retry requirements example (SB-1, SB-6, SE-1, SE-5) | [[para-second-brain]]
 - 2026-11-03 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested Obsidian's Internal links guide and recorded examples for linking notes, headings and requirement evidence (SB-1, SE-5) | [[para-second-brain]], [[sdlc-workflow-requirements]]
 - 2026-11-03 | note-consolidation | Taneesh-Bhojawala (+ Codex) | Combined the PARA, CODE and Obsidian internal links drafts and redirected their log links (SB-1) | [[para-second-brain]]
+- 2026-11-03 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested "Agent Skills Overview" and recorded how the format and loading stages apply to repository workflows (SB-3) | [[para-second-brain]]
+- 2026-11-04 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested "Agent Skills specification" and recorded frontmatter rules, instruction structure and script runtime considerations (SB-3) | [[para-second-brain]]
+- 2026-11-04 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested the brain-ingest skill instructions and summarised source capture, draft updates and logging (SB-1, SB-3) | [[para-second-brain]]
+- 2026-11-04 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested the brain-refine skill instructions and summarised PARA filing, duplicate merges and index maintenance (SB-1, SB-3) | [[para-second-brain]]
+- 2026-11-04 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested the brain-query skill instructions and summarised evidence-based answers and document drafts (SB-3, SE-5) | [[para-second-brain]]
