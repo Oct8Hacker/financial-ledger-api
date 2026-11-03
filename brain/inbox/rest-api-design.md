@@ -138,5 +138,5 @@ status: draft
 ## Links
 - Project: [[stage-1-requirements]]
 - Requirements: [[financial-ledger-project-requirements]] (FR-1 to FR-5, TQ-4, TQ-6), [[sdlc-workflow-requirements]] (SE-7)
-- Related, not merged yet: `idempotency-keys` (400/409/422 for the `Idempotency-Key` header, PR #6)
+- Related: [[idempotency-keys]] (400/409/422 for the `Idempotency-Key` header)
 - Planned: `input-validation-security`, `concurrency-testing`
