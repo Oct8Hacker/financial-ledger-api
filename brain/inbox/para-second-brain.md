@@ -4,7 +4,7 @@ type: research
 author: Taneesh-Bhojawala
 created: 2026-11-02
 updated: 2026-11-02
-tags: [topic-18, para, second-brain, knowledge-management]
+tags: [para, second-brain, knowledge-management]
 requirements: [SB-1, SB-3, SB-6]
 sources: [https://fortelabs.com/blog/para/]
 status: draft

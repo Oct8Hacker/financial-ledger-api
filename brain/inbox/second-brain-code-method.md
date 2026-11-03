@@ -4,7 +4,7 @@ type: research
 author: Taneesh-Bhojawala
 created: 2026-11-03
 updated: 2026-11-03
-tags: [topic-18, second-brain, code-method, knowledge-management]
+tags: [second-brain, code-method, knowledge-management]
 requirements: [SB-1, SB-6, SE-1, SE-5]
 sources: [https://fortelabs.com/blog/basboverview/]
 status: draft
