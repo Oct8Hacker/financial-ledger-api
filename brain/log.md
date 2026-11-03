@@ -23,3 +23,7 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-02 | brain-ingest | Oct8Hacker (+ Claude) | Added "Designing robust and predictable APIs with idempotency" (Stripe Blog) to existing note | [[idempotency-keys]]
 - 2026-11-02 | brain-ingest | Oct8Hacker (+ Claude) | Added IETF draft "The Idempotency-Key HTTP Header Field" (draft-08) to existing note: fingerprint, 400/422/409 errors, security | [[idempotency-keys]]
 - 2026-11-02 | review-fix | Oct8Hacker (+ Claude) | Addressed OmAghera review on #6: retry window and permanent reference_id, key scope, concurrent-duplicate behaviour, key validation vs unpredictability vs authorization, lost-response acceptance test | [[idempotency-keys]]
+- 2026-11-02 | brain-ingest | OmAghera (+ Codex) | Ingested "Supported currencies" (Stripe) | [[representing-money]]
+- 2026-11-02 | brain-ingest | OmAghera (+ Codex) | Ingested "Floating-Point Arithmetic: Issues and Limitations" (Python) | [[representing-money]]
+- 2026-11-02 | brain-ingest | OmAghera (+ Codex) | Ingested "Global Financial Data Standards" (SIX) | [[representing-money]]
+- 2026-11-03 | review-fix | OmAghera (+ Codex) | Addressed PR #7 feedback on currency exponents, ledger separation, SQLite storage and draft FR-1 rules | [[representing-money]]
