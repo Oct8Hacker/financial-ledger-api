@@ -29,3 +29,8 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Addressed PR #7 feedback on currency exponents, ledger separation, SQLite storage and draft FR-1 rules | [[representing-money]]
 - 2026-11-03 | brain-ingest | OmAghera (+ Codex) | Ingested "Correcting Transfers" | [[immutable-ledger-reversals]]
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Documented and sourced database enforcement options for FR-4 in PR #9 | [[immutable-ledger-reversals]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Ingested "OWASP Top 10 API Security Risks – 2023" | [[input-validation-security]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Input Validation Cheat Sheet" (OWASP) to existing note | [[input-validation-security]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Mass Assignment Cheat Sheet" (OWASP) to existing note | [[input-validation-security]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "REST Security Cheat Sheet" (OWASP) to existing note: API keys, JWT, methods, content types, headers | [[input-validation-security]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Scaling your API with rate limiters" (Paul Tarjan, Stripe Blog) to existing note | [[input-validation-security]]
