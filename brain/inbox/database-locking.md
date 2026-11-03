@@ -16,12 +16,13 @@ sources:
   - https://www.sqlite.org/c3ref/busy_handler.html
   - https://www.sqlite.org/pragma.html#pragma_journal_mode
   - https://www.postgresql.org/docs/current/errcodes-appendix.html
+  - https://www.postgresql.org/docs/current/transaction-iso.html
 status: draft
 ---
 
 # Database locking & concurrency control
 
-**Summary:** SQLite allows only one writer, so every money-moving transaction starts with BEGIN IMMEDIATE plus a busy timeout, which makes concurrent transfers queue instead of corrupting balances. PostgreSQL gets the same safety per row with SELECT … FOR UPDATE in a fixed lock order. We recommend pessimistic locking for v1.
+**Summary:** PostgreSQL locks individual rows, so every money-moving transaction locks the wallets it touches with SELECT ... FOR UPDATE, always in ascending wallet-ID order, which makes concurrent transfers on the same wallet queue instead of corrupting balances and prevents deadlocks. SQLite (one writer, BEGIN IMMEDIATE) was the considered alternative. We use pessimistic locking.
 
 Research note for topic 8 (FR-3: concurrent balance mutability). Part of [[stage-1-requirements]].
 
@@ -53,6 +54,7 @@ Research note for topic 8 (FR-3: concurrent balance mutability). Part of [[stage
   COMMIT;
   ```
 
+- **The balance check sees fresh data.** In PostgreSQL's default isolation level, Read Committed, a `SELECT ... FOR UPDATE` that had to wait for another transaction does not return the row as it was when the statement started. Once the other transaction commits, the waiting statement re-checks its `WHERE` clause against the newest committed version of the row and locks and returns that version. So the balance check that runs after the lock always works on the latest committed balance (PostgreSQL docs, Transaction Isolation, Read Committed section).
 - Only the two wallets involved are locked, so transfers between other wallets run in parallel. This is PostgreSQL's main advantage over SQLite.
 
 ### 3. Optimistic or pessimistic locking
@@ -81,31 +83,42 @@ Research note for topic 8 (FR-3: concurrent balance mutability). Part of [[stage
 
 Wallet A has ₹100 (10000 paise). Two requests each withdraw ₹80 (8000 paise) at the same moment.
 
-| Step | Unsafe: read and write in separate transactions (Python sqlite3's default) | Safe: `BEGIN IMMEDIATE` |
+| Step | Unsafe: plain `SELECT`, then `UPDATE` with a balance computed in the application (no `FOR UPDATE`) | Safe: PostgreSQL `SELECT ... FOR UPDATE` |
 |---|---|---|
-| 1 | T1 reads ₹100 | T1 takes the write lock |
-| 2 | T2 reads ₹100 | T2 waits at `BEGIN` |
-| 3 | T1 checks 100 ≥ 80, writes ₹20, commits | T1 reads ₹100, writes ₹20, commits |
-| 4 | T2 checks its stale 100 ≥ 80 and tries to write | T2 gets the lock and reads ₹20 |
-| Result | T2 writes a balance calculated from its stale read, so ₹160 is paid out of ₹100 (lost update). | T2 is rejected with insufficient funds. Final balance ₹20. |
+| 1 | T1 reads ₹100 | T1 runs `SELECT ... FOR UPDATE` on wallet A and reads ₹100 |
+| 2 | T2 reads ₹100 | T2's `SELECT ... FOR UPDATE` on wallet A waits |
+| 3 | T1 checks 100 ≥ 80, writes ₹20, commits | T1 checks 100 ≥ 80, writes ₹20, commits |
+| 4 | T2 checks its stale 100 ≥ 80 and writes ₹20 (100 − 80) | T2 gets the lock and reads ₹20 |
+| Result | T2 overwrites T1's write with a balance calculated from its stale read, so ₹160 is paid out of ₹100 (lost update). | T2 is rejected with insufficient funds. Final balance ₹20. |
 
-Inside a single DEFERRED transaction this can't happen, because SQLite is always serializable. T2's write would instead fail with SQLITE_BUSY ('database is locked'). So DEFERRED is safe but fails randomly under load; IMMEDIATE is safe and queues.
+SQLite's equivalent of the safe column is `BEGIN IMMEDIATE`: T2 waits at `BEGIN` instead of at the `SELECT` (see §1). Inside a single DEFERRED SQLite transaction the lost update can't happen either, because SQLite is always serializable: T2's write would instead fail with SQLITE_BUSY ('database is locked'). So DEFERRED is safe but fails randomly under load; IMMEDIATE is safe and queues.
 
 ## How it applies to our project
 
-- **Version 1 recommendation (SQLite):** WAL mode, `BEGIN IMMEDIATE` for every transaction that moves money, `busy_timeout` of 5 seconds, `synchronous=FULL`, and `CHECK (balance >= 0)` on wallet balances.
-- **PostgreSQL alternative:** `SELECT ... FOR UPDATE` with locks taken in ascending wallet ID order, plus the same `CHECK`.
-- The final choice between them belongs to topic 9 and the stack ADR.
+- **Version 1 design (PostgreSQL). Our proposal:**
+  - Every transaction that moves money locks both wallets with `SELECT ... FOR UPDATE ... ORDER BY id` before reading balances.
+  - `CHECK (balance >= 0)` on wallet balances as a safety net.
+  - On `deadlock_detected` (`40P01`), retry the whole transaction from `BEGIN`, at most 3 times, then return `503`. This is safe because idempotency keys stop a retried transfer from charging twice ([[idempotency-keys]]).
 - This is how we meet FR-3. The concurrency tests for TQ-4 (topic 14) prove it.
+
+### Considered alternative: SQLite
+
+- WAL mode, `BEGIN IMMEDIATE` for every transaction that moves money, `busy_timeout` of 5 seconds, `synchronous=FULL`, and the same `CHECK (balance >= 0)`.
+- Why not chosen: the team decided on PostgreSQL, and SQLite allows only one writer for the whole database, so unrelated transfers cannot run in parallel.
 
 ### Test idea
 
-Fund a wallet with ₹100. Release 10 threads at once, each with its own database connection and synchronised with a `threading.Barrier`, each withdrawing ₹30. Expect exactly 3 successes, a final balance of exactly ₹10, and no negative balance at any point. Run it many times. The same test against a version that reads and writes in separate transactions should fail (lost update), which proves the test can detect the race.
+Fund a wallet with ₹100. Release 10 threads at once, each with its own database connection and synchronised with a `threading.Barrier`, each withdrawing ₹30. Expect exactly 3 successes, a final balance of exactly ₹10, and no negative balance at any point. Run it many times.
+
+Also run transfers in opposite directions at the same moment (A→B and B→A, many pairs). Fund both wallets enough that no transfer is rejected for insufficient funds. Expect every transfer to complete with no `40P01` deadlock and the total across both wallets unchanged, which proves the `ORDER BY id` lock ordering prevents deadlocks.
+
+Negative control: the same tests against a version that uses a plain `SELECT` and then an `UPDATE` with a balance computed in the application (no `FOR UPDATE`) must show a lost update, which proves the tests can detect the race.
 
 ## Open questions
 
-- What `busy_timeout` and retry count should we use?
-- SQLite or PostgreSQL? Topic 9 and the stack ADR decide.
+- How many retries after a deadlock, and with what pause between them?
+- Isolation level: Read Committed + `FOR UPDATE` (our proposal) vs Serializable with retries.
+- What `lock_timeout` value should we use?
 
 ## Sources
 
@@ -118,6 +131,7 @@ Fund a wallet with ₹100. Release 10 threads at once, each with its own databas
 - SQLite: Register a callback to handle SQLITE_BUSY errors (the busy handler is skipped when waiting could deadlock, so SQLITE_BUSY returns immediately). https://www.sqlite.org/c3ref/busy_handler.html
 - SQLite: PRAGMA journal_mode (in-memory databases use MEMORY or OFF journal mode, not WAL). https://www.sqlite.org/pragma.html#pragma_journal_mode
 - PostgreSQL: Appendix A, Error Codes (40P01 deadlock_detected). https://www.postgresql.org/docs/current/errcodes-appendix.html
+- PostgreSQL: Transaction Isolation, 13.2.1 Read Committed Isolation Level (a waiting `SELECT FOR UPDATE` locks and returns the updated version of the row). https://www.postgresql.org/docs/current/transaction-iso.html
 
 ## Links
 
