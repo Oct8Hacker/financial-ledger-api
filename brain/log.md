@@ -27,3 +27,5 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-02 | brain-ingest | OmAghera (+ Codex) | Ingested "Floating-Point Arithmetic: Issues and Limitations" (Python) | [[representing-money]]
 - 2026-11-02 | brain-ingest | OmAghera (+ Codex) | Ingested "Global Financial Data Standards" (SIX) | [[representing-money]]
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Addressed PR #7 feedback on currency exponents, ledger separation, SQLite storage and draft FR-1 rules | [[representing-money]]
+- 2026-11-03 | brain-ingest | OmAghera (+ Codex) | Ingested "Correcting Transfers" | [[immutable-ledger-reversals]]
+- 2026-11-03 | review-fix | OmAghera (+ Codex) | Documented and sourced database enforcement options for FR-4 in PR #9 | [[immutable-ledger-reversals]]
