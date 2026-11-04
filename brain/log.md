@@ -29,3 +29,7 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Addressed PR #7 feedback on currency exponents, ledger separation, SQLite storage and draft FR-1 rules | [[representing-money]]
 - 2026-11-03 | brain-ingest | OmAghera (+ Codex) | Ingested "Correcting Transfers" | [[immutable-ledger-reversals]]
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Documented and sourced database enforcement options for FR-4 in PR #9 | [[immutable-ledger-reversals]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Ingested "Hash chain" (Wikipedia) | [[ledger-hash-chain]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Bitcoin: A Peer-to-Peer Electronic Cash System" (Nakamoto) to existing note: chained timestamps, previous-block hash | [[ledger-hash-chain]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Secure Audit Logs to Support Computer Forensics" (Schneier & Kelsey) to existing note: MAC chain, verification, limits | [[ledger-hash-chain]]
+- 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added RFC 2104 "HMAC: Keyed-Hashing for Message Authentication" to existing note | [[ledger-hash-chain]]
