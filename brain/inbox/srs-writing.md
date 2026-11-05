@@ -262,4 +262,4 @@ The course additionally requires SK content under SE-1 and its specific traceabi
 
 ## Links
 
-- Related: [[stage-1-requirements]], [[financial-ledger-project-requirements]], [[sdlc-workflow-requirements]], [[idempotency-keys]]
+- Related: [[stage-1-requirements]], [[financial-ledger-project-requirements]], [[sdlc-workflow-requirements]], [[idempotency-keys]], [[requirements-traceability-matrix]]
