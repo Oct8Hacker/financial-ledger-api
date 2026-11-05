@@ -5,10 +5,12 @@ author: Taneesh-Bhojawala
 created: "2026-11-04"
 updated: "2026-11-05"
 tags: [srs, requirements-engineering, testability, traceability]
-requirements: [SE-1, SE-5, FR-1, FR-2, FR-3, FR-5, TQ-2, TQ-4]
+requirements: [SE-1, SE-3, SE-5, SE-7, SB-5, FR-1, FR-2, FR-3, FR-4, FR-5, TQ-2, TQ-4]
 sources:
   - https://www.jamasoftware.com/requirements-management-guide/writing-requirements/functional-requirements-examples-and-templates/
   - https://www.jamasoftware.com/requirements-management-guide/writing-requirements/functional-vs-non-functional-requirements/
+  - https://www.jamasoftware.com/requirements-management-guide/writing-requirements/the-characteristics-of-excellent-requirements/
+  - https://www.jamasoftware.com/requirements-management-guide/writing-requirements/system-requirements-specification/
 status: draft
 ---
 
@@ -38,6 +40,30 @@ status: draft
 
 Source for this comparison. [Functional vs. Non-Functional Requirements](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/functional-vs-non-functional-requirements/)
 
+### Jama Software — Characteristics of Effective Requirements and SRS
+
+- **Complete and correct.** Describe the needed behavior and check it against its authoritative source. Mark missing information TBD and resolve it before building the affected portion.
+- **Feasible and necessary.** Check technical and cost limits with developers. Establish the requirement's stakeholder need or other authorized origin.
+- **Prioritized and unambiguous.** Indicate importance for the planned release. Define shared terms so readers reach the same interpretation.
+- **Verifiable.** Identify objective evidence through tests, inspection, or demonstration. Unclear or conflicting requirements undermine verification.
+- **Complete and consistent as a set.** Review user tasks for omissions and resolve contradictions, including conflicts with higher-level requirements. Record who originated a requirement.
+- **Modifiable and traceable.** Use persistent IDs, separate statements, change history, and one canonical occurrence per requirement. Cross-reference other occurrences and link backward to sources and forward to design, code, and tests.
+- **Reviewed iteratively.** Involve different stakeholders, use a shared glossary and helpful diagrams or prototypes, and apply lessons from review to improve later requirements.
+
+Source for these quality checks. [Characteristics of Effective Requirements and SRS](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/the-characteristics-of-excellent-requirements/)
+
+### Jama Software — How to Write an SRS Document
+
+- **Name the specification level.** Distinguish software requirements from a broader system specification. Identify purpose, scope, readers, and the upstream needs.
+- **Describe the context.** Explain users, boundaries, assumptions, dependencies, and constraints before detailed requirements.
+- **Organize behavior and qualities.** Group related FRs, state conditions and responses clearly, and give NFRs verifiable criteria.
+- **Specify interfaces.** Cover relevant inputs, outputs, formats, timing, ranges, and errors. Reference detailed interface documentation where appropriate.
+- **Plan acceptance and traceability.** Connect each requirement to its source and verification. Record identifiers, priorities, and methods.
+- **Review and control changes.** The article describes review, baselines, and change approval, including SRR and CCB processes for its context.
+- **Maintain the specification.** Adapt templates, validate reused requirements, and update accepted changes so implementation and verification use the agreed version.
+
+Source for this writing workflow. [How to Write a System Requirements Specification](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/system-requirements-specification/)
+
 ## How it applies to our project
 
 ### Write and verify a failure case
@@ -52,7 +78,7 @@ For SE-1, use **FR** for required system behavior, **NFR** for a quality or cons
 
 FR-3 requires correct balances when transfers overlap. A test that sends simultaneous requests and checks the final balances and ledger entries verifies that behavior. Its use of concurrent requests does not turn it into an NFR.
 
-A proposed latency NFR would instead name the endpoint, percentile, threshold, workload, test data, measurement interval, and environment. For example, a transfer-latency target could be written with those fields marked TBD until agreed. The 400 ms and 1,000-request figures in the reading discussion are illustrative values, with no agreed project target behind them.
+A proposed latency NFR would instead name the endpoint, percentile, threshold, workload, test data, measurement interval, and environment. Keep those fields marked TBD until agreed. The project PDFs supply no numeric transfer-latency target.
 
 For SE-5, identify whether the evidence checks correctness or performance and link it to the corresponding requirement. A passing balance test provides correctness evidence for the exercised scenario. Measuring latency requires timing evidence under the stated conditions.
 
@@ -71,7 +97,7 @@ Keep the acceptance criteria with the relevant requirement. Giving a rejection a
 
 ### Decide which qualities need evidence
 
-These examples are prompts for the team's SRS work. Proposed performance or recovery targets need agreement before they become requirements.
+These examples help identify verification evidence. TQ-2 already requires rollback testing. Additional performance or recovery-time targets need team agreement.
 
 | Concern | Question for our SRS | Proposed evidence |
 |---|---|---|
@@ -86,7 +112,7 @@ For a performance example, keep separate statements for accepting a valid transf
 
 ### Keep the verification links useful after a change
 
-For an illustrative FR-3 test, a sender starts with 10,000 paise and two distinct requests each attempt to transfer 8,000 paise. Proposed acceptance criteria require one successful transfer, one insufficient-funds rejection, a final sender balance of 2,000 paise, and exactly one balanced debit/credit pair. Check the recipients as well. This assumes the team confirms rejection when funds are insufficient.
+For an illustrative FR-3 test, a sender starts with 10,000 paise and two concurrent requests each attempt to transfer 8,000 paise to different recipients. Use distinct idempotency keys so the requests represent separate transfers. Proposed acceptance criteria require one successful transfer, one insufficient-funds rejection, a final sender balance of 2,000 paise, and exactly one balanced debit/credit pair. The successful recipient gains 8,000 paise and the rejected request's recipient keeps its starting balance. Either request may succeed. This assumes the team confirms rejection when funds are insufficient.
 
 If a later decision introduces an overdraft facility, review this test, the insufficient-funds response contract, and the linked concurrency design together. A stable requirement ID helps locate them, but the team still needs to update and review the affected artifacts. A matrix entry should identify the evidence and its current status, including planned tests that have not run yet.
 
@@ -96,16 +122,70 @@ If a later decision introduces an overdraft facility, review this test, the insu
 - **TBDs.** For FR-2, state the confirmed obligation to handle repeated requests safely. Keep the key expiry visible as an open decision until agreed. Work that depends on a specific retention window needs that decision before it can be finalized. [[idempotency-keys]]
 - **Traceability.** SE-5 calls for a chain from requirement to issue, PR, test, skill, and brain note. A proposed ID such as `TC-FR-3-01` can identify a planned concurrent-transfer test. Mark it as planned until the test exists, and link its implementation when available. Related ADRs or API operations can be cross-referenced to help assess the impact of changes.
 
+### Review the ledger SRS as a whole
+
+The following are proposed checks for reviewing our Stage 1 SRS under SE-1 and SE-5.
+
+| Check | Ledger example | Action for the team |
+|---|---|---|
+| Completeness | The transfer flow needs an initial request, a duplicate request, insufficient funds, and simultaneous distinct requests | Walk through each scenario and identify the required response and resulting ledger state |
+| Correctness | A proposed correction procedure edits an existing ledger row | Check it against FR-4 and replace it with a reversal workflow |
+| Feasibility | Someone proposes a latency threshold for transfers under load | Establish a representative environment and collect evidence before agreeing the target |
+| Necessity | Someone suggests adding email notifications for every transfer | Ask which user need or approved scope decision supports this addition before treating it as required |
+| Consistency | One statement rejects cross-currency transfers while another describes automatic conversion | Record the conflict, establish the intended scope with the team, and align the affected contract and tests |
+| Modifiability | The idempotency lifetime is repeated in several requirement paragraphs | Give the agreed lifetime one authoritative statement and refer to it elsewhere |
+| Traceability | A planned test names FR-3 but has no implementation link | Keep its status as planned and add the real test path and results when available |
+
+FR-1 through FR-5 are assignment obligations. Prioritization can help order the work and distinguish optional extensions, but changing required scope needs agreement from the course stakeholders. High/Medium/Low is one possible team convention.
+
+For an unresolved detail such as key scope, record what needs a decision, who will resolve it, and which work depends on it. An unknown source should prompt investigation with the person proposing the requirement. Removing an untraced statement immediately could discard a real need that has not yet been documented.
+
+Keep the SRS, ADRs, and API contract aligned on shared behavior. For example, an API contract that permits a duplicate debit would conflict with FR-2 even if its request schema were valid. A return code such as HTTP 422 for insufficient funds is a proposal until the team agrees the response contract. A verifiable requirement can be checked by the method appropriate to it, including inspection or demonstration.
+
+For review, a teammate can walk through a transfer as an API caller, another can inspect the accounting invariant, and another can derive the test setup. Capture the resulting corrections in the requirement and its links. Keep `TC-FR-3-01` visibly marked as a proposed test identifier until an actual test uses it. The ID supports navigation through maintained links, and the team must check those links when a decision changes.
+
+### Outline our software SRS
+
+**Draft suggestion for later SRS work.** This outline is unapproved. Agents using it later must revisit it with the team's current requirements and decisions before adopting a structure for `docs/srs.md`.
+
+The following layout adapts the reading to our course deliverables and ledger scope. The course requires FR, NFR, and SK content under SE-1. [[sdlc-workflow-requirements]]
+
+| Section | Content for the ledger API |
+|---|---|
+| Purpose, scope, and readers | Identify the Financial Ledger & Digital Wallet API and the developers, reviewers, and testers using the SRS. Record agreed scope boundaries. |
+| Overview and context | Show the API caller, backend boundary, and database relationship in a context diagram. Describe assumptions such as how test wallets are funded, marking unsettled details TBD. |
+| Functional requirements | Elaborate FR-1 through FR-5 into observable outcomes for wallet creation, transfers, retries, concurrency, reversals, and reconciliation. Preserve links to the assignment IDs. |
+| Non-functional requirements and constraints | Record agreed quality targets, measurement conditions, and externally imposed restrictions with their sources. |
+| Skill requirements | Specify what `simulate-transfer` and `local-check` must perform, what evidence they collect, and what they report for success or failure. |
+| External interfaces | Describe request and response obligations, amount units, currency identifiers, idempotency headers, validation, and errors. Link the API contract for schemas and examples under SE-7. |
+| Verification and traceability | Link requirement IDs to their acceptance criteria, verification method, planned or implemented tests, and supporting evidence under SE-5. |
+| Decisions, assumptions, and revision record | Identify unresolved questions and owners, link accepted ADRs, and record which reviewed document version the team is using. |
+
+Record any imposed technology choice as a constraint with a source or an accepted decision reference. Use the ADR to explain the reasoning and consequences under SE-3. Keep estimates and task scheduling in the development plan. This gives the SRS reader the restrictions they must meet while keeping the design rationale easy to locate.
+
+For our external interface, describe an amount unambiguously. If the team chooses integer minor units, an API value of `8000` in an INR transfer means 8,000 paise. The SRS and API documentation should agree on that meaning. The assignment also allows exact decimal types, so the final representation needs a team decision. [[financial-ledger-project-requirements]]
+
+### Agree and update the requirements through our team workflow
+
+Our existing process requires a pull request and at least one human review (SB-5). A practical proposal is to use the reviewed SRS commit as the agreed version for the next piece of work. A later change should explain the affected requirement, why it changes, and which API operations, ADRs, tests, and skill steps need updating.
+
+For example, if the team changes the idempotency scope from a global key to a caller-scoped key, revisit duplicate-request tests and the key lookup design, and update the contract the caller relies on. Request review from the teammates affected before accepting the new wording. [[idempotency-keys]] records the related research.
+
+The article's formal review board is an example of governance in its setting. The supplied course requirements establish the team's PR and review process. A formal SRR gate or CCB would need an additional team or course decision.
+
 ## Open questions
 
 - What exact API error and status should represent insufficient funds? Should the rejected attempt have a separate audit record?
 - What idempotency-key lifetime and measurable performance targets will the team agree on?
 - The article generalizes about FR/NFR rework costs and when their tests run. Actual cost and timing depend on the requirement. What early evidence can our team collect for each quality target?
+- The SRS article describes all NFRs as quantifiable and connects acceptance to executable tests. Required compatibility or documentation constraints can also be verified by inspection. Which method and objective criteria fit each proposed ledger requirement?
 
 ## Sources
 
 - Jama Software, accessed 2026-11-04. [Functional Requirements Examples and Templates](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/functional-requirements-examples-and-templates/)
 - Mario Maldari, Jama Software, accessed 2026-11-05. [Functional vs. Non-Functional Requirements](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/functional-vs-non-functional-requirements/)
+- Jama Software, accessed 2026-11-05. [Characteristics of Effective Requirements and Software Requirements Specifications](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/the-characteristics-of-excellent-requirements/)
+- Mario Maldari, Jama Software, accessed 2026-11-05. [How to Write a System Requirements Specification](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/system-requirements-specification/)
 
 ## Links
 
