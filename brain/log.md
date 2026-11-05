@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-03
+updated: 2026-11-05
 tags: [log]
 requirements: []
 sources: []
@@ -32,3 +32,5 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-03 | brain-ingest | coDEmaVEriCK06 (+ Claude) | Ingested topic 8 answers "Database locking & concurrency control" (SQLite, PostgreSQL and Python sqlite3 docs): BEGIN IMMEDIATE + WAL + busy_timeout, SELECT ... FOR UPDATE, pessimistic locking, deadlocks and retries | [[database-locking]]
 - 2026-11-03 | update | coDEmaVEriCK06 (+ Claude) | Reframed topic 8 note around PostgreSQL (team decision): FOR UPDATE in ascending ID order as v1 design, Read Committed re-check (transaction-iso docs), 40P01 retry, opposite-direction deadlock test; SQLite moved to considered alternative | [[database-locking]]
 - 2026-11-04 | review-fix | coDEmaVEriCK06 (+ Claude) | Applied PR #12 review (Taneesh-Bhojawala): split server vs client retries, same-transaction idempotency record, narrowed lock-order claim, exact-balance and entry-pair test assertions, forced-race negative control, BEGIN IMMEDIATE journal modes, Python autocommit commit()/rollback() no-op (Python sqlite3 docs) | [[database-locking]], [[idempotency-keys]]
+- 2026-11-04 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested "Functional Requirements Examples and Templates" and applied testable requirement patterns to the ledger SRS (SE-1, SE-5) | [[srs-writing]]
+- 2026-11-05 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested "Functional vs. Non-Functional Requirements" with EARS test setup, verification evidence and change-impact examples; distinguished concurrent-transfer correctness from proposed performance targets (SE-1, SE-5, FR-3) | [[srs-writing]]
