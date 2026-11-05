@@ -11,6 +11,8 @@ sources:
   - https://www.jamasoftware.com/requirements-management-guide/writing-requirements/functional-vs-non-functional-requirements/
   - https://www.jamasoftware.com/requirements-management-guide/writing-requirements/the-characteristics-of-excellent-requirements/
   - https://www.jamasoftware.com/requirements-management-guide/writing-requirements/system-requirements-specification/
+  - https://people.eecs.ku.edu/~hossein/Teaching/Stds/0830.pdf
+  - https://nirmt.com/storage/uploads/E-BOOK_BE-INDUSTRIAL-AND-SAFETY/29148-2011%20-%20ISOIECIEEE%20International%20Standard%20-%20Systems%20and%20software%20engineering%20--%20Life%20cycle%20processes%20--Requirements.pdf
 status: draft
 ---
 
@@ -63,6 +65,34 @@ Source for these quality checks. [Characteristics of Effective Requirements and 
 - **Maintain the specification.** Adapt templates, validate reused requirements, and update accepted changes so implementation and verification use the agreed version.
 
 Source for this writing workflow. [How to Write a System Requirements Specification](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/system-requirements-specification/)
+
+### IEEE Std 830-1998 — Software Requirements Specifications
+
+This recommended practice was superseded by ISO/IEC/IEEE 29148:2011. Use it as historical guidance when comparing SRS structures. [IEEE publication status](https://standards.ieee.org/ieee/830/1222/)
+
+- **Structure (§5, Figure 1).** The example separates introduction, overall description, and specific requirements. Annex A offers alternative organizations.
+- **Quality (§4.3).** Check correctness, clarity, completeness, consistency, importance or stability, verifiability, modifiability, and traceability.
+- **Unresolved details (§4.3.3.1).** A TBD signals incompleteness. Record why it exists, the resolution action, the responsible person, and a deadline.
+- **Inputs and interfaces (§§5.3.1–5.3.2).** Specify valid and invalid input handling, outputs, units, timing, errors, and recovery.
+- **Data and qualities (§§5.3.3–5.3.6).** Cover measurable performance, logical data relationships, integrity, retention, imposed constraints, and verifiable attributes.
+- **Boundaries (§§4.7–4.8).** Distinguish required design constraints from implementation choices. Keep project cost and schedules in planning documents.
+- **Evolution (§§4.4–4.6).** Develop understanding jointly, use prototypes to clarify uncertainty, and control later changes.
+
+Source sections refer to the printed standard. Figure 1 is on printed page 11 (PDF page 17). [IEEE 830-1998, university-hosted copy](https://people.eecs.ku.edu/~hossein/Teaching/Stds/0830.pdf)
+
+### ISO/IEC/IEEE 29148:2011 — Requirements Engineering
+
+This section summarizes the supplied full 2011 edition. ISO identifies it as replaced by the 2018 edition. [Edition status](https://www.iso.org/standard/72089.html)
+
+- **Develop needs into requirements (§§5.2.3–5.2.4).** Analyze stakeholder intentions into verifiable obligations with clear conditions and constraints.
+- **Check individual statements and the whole set (§§5.2.5–5.2.6).** Individual requirements need necessity, feasibility, clarity, consistency, completeness, singularity, traceability, verifiability, and freedom from unnecessary implementation restrictions. The set also needs bounded scope and affordability.
+- **Use defined wording (§5.2.7).** Avoid vague terms, incomplete references, and hidden assumptions. Specify the relevant document version and applicable sections.
+- **Maintain attributes (§5.2.8).** Record ID, source, rationale, priority, dependencies, risk, difficulty, and type. Keep IDs persistent and retire them without reuse.
+- **Separate verification and validation (§§6.4.2–6.4.3).** Verification checks specified requirements. Validation checks stakeholder needs and intended use.
+- **Manage change (§6.5).** Assess impacts, review and approve changes, retain history, and maintain traceability.
+- **Organize the SRS (§8.4.2, §9.5).** Figure 8 provides an example; content includes context, interfaces, functions, qualities, data, constraints, verification, and supporting information.
+
+Section references above belong to the 2011 edition. Figure 8 is on printed page 45 (PDF page 54), and §9.5 starts on printed page 54 (PDF page 63). [Supplied ISO/IEC/IEEE 29148:2011 PDF](https://nirmt.com/storage/uploads/E-BOOK_BE-INDUSTRIAL-AND-SAFETY/29148-2011%20-%20ISOIECIEEE%20International%20Standard%20-%20Systems%20and%20software%20engineering%20--%20Life%20cycle%20processes%20--Requirements.pdf)
 
 ## How it applies to our project
 
@@ -173,6 +203,45 @@ For example, if the team changes the idempotency scope from a global key to a ca
 
 The article's formal review board is an example of governance in its setting. The supplied course requirements establish the team's PR and review process. A formal SRR gate or CCB would need an additional team or course decision.
 
+### Use IEEE 830 as an outline cross-check
+
+**Draft comparison for later SRS work.** Review this mapping alongside the team's current decisions and the later ISO/IEC/IEEE guidance before adopting an outline.
+
+| IEEE 830 part | Questions to answer for our ledger SRS |
+|---|---|
+| Introduction | Which software is specified, who uses this document, and where are its source requirements? Define wallet, transfer, reversal, currency, and minor unit. |
+| Overall description | What can an API caller and an administrator do? Which scope assumptions, dependencies, or restrictions remain undecided? |
+| Specific requirements | What must happen for each valid request, duplicate request, malformed request, insufficient-funds attempt, and overlapping transfer? What evidence checks each outcome? |
+
+For the logical database requirements, express the data obligations before choosing a schema. Wallet balances must be backed by ledger entries (FR-1), recorded postings are immutable (FR-4), and reconciliation compares stored balances with ledger sums (FR-5). Keep an idempotency response-retention decision distinct from the obligation to preserve the audit trail. Expiring a replay cache must not imply deleting ledger postings.
+
+For the numeric input contract, decide how to handle malformed amounts, excessive values, and unsupported precision as well as ordinary valid amounts. Capture expected responses and ledger state so reviewers can identify a missing negative test under TQ-4. These questions supplement the insufficient-funds example above.
+
+For an open key-lifetime decision, add an owner, a target decision date, and the work it blocks to the TBD record. This gives the team a concrete follow-up when preparing the SRS instead of leaving an unexplained placeholder.
+
+### Apply the ISO guidance to a ledger requirement record
+
+**Draft suggestion for later SRS work.** The following shows what the team could record alongside FR-3. It is an example to revisit when preparing the SRS.
+
+| Attribute | Proposed record for our project |
+|---|---|
+| Identifier and type | Preserve FR-3 as the assignment ID and record its functional behavior. Any more detailed requirement needs a distinct ID linked to that parent. |
+| Source | Financial Ledger project statement, page 1, §2. Keep the exact source reference with the requirement. |
+| Rationale | Preserve accurate balances when distinct requests overlap. |
+| Related obligations | Link to ledger backing under FR-1, duplicate-request behavior under FR-2, and reconciliation under FR-5. A money-movement test should check these relationships together. |
+| Verification | The concurrent-transfer example above supplies an initial scenario. Record the actual test, environment, result, and remaining coverage when implemented. |
+| Risk and open decisions | Identify what could corrupt money and which unresolved choices affect the expected outcomes. Link the selected concurrency strategy's ADR once accepted. |
+
+For verification, the test author checks the agreed balance and posting outcomes. For validation, the team and course stakeholders review whether the scenarios represent the required simultaneous incoming and outgoing transfers, including the concurrency step in `simulate-transfer`. A successful run of one example supplies evidence for that scenario and still leaves the broader coverage to review.
+
+Use the original requirement ID when its wording changes and retain the revision history. If a requirement is retired, keep its historical record so earlier test results and PRs still have a meaningful reference. Update the links when later requirements replace it.
+
+### Keep edition references precise
+
+The 2011 SRS example is in §8.4.2 and its detailed SRS content is in §9.5. The accessible 2018 preview lists the corresponding headings at §8.5.2 and §9.6. Those section numbers are edition-specific. The preview verifies the later headings, while the 2011 full text supplies the guidance summarized here. A final claim of conformance needs review against the complete edition the team selects.
+
+The course additionally requires SK content under SE-1 and its specific traceability chain under SE-5. Keep these course obligations when adapting any standards outline. [[sdlc-workflow-requirements]]
+
 ## Open questions
 
 - What exact API error and status should represent insufficient funds? Should the rejected attempt have a separate audit record?
@@ -186,6 +255,10 @@ The article's formal review board is an example of governance in its setting. Th
 - Mario Maldari, Jama Software, accessed 2026-11-05. [Functional vs. Non-Functional Requirements](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/functional-vs-non-functional-requirements/)
 - Jama Software, accessed 2026-11-05. [Characteristics of Effective Requirements and Software Requirements Specifications](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/the-characteristics-of-excellent-requirements/)
 - Mario Maldari, Jama Software, accessed 2026-11-05. [How to Write a System Requirements Specification](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/system-requirements-specification/)
+- IEEE, accessed 2026-11-05. [IEEE Std 830-1998, Recommended Practice for Software Requirements Specifications](https://people.eecs.ku.edu/~hossein/Teaching/Stds/0830.pdf), §§4–5 and Annex A. This accessible university-hosted copy was used because the supplied Alaska university link timed out.
+- IEEE publication metadata, checked 2026-11-05. [IEEE 830-1998 status](https://standards.ieee.org/ieee/830/1222/)
+- ISO/IEC/IEEE, accessed 2026-11-05. [29148:2011, Requirements Engineering](https://nirmt.com/storage/uploads/E-BOOK_BE-INDUSTRIAL-AND-SAFETY/29148-2011%20-%20ISOIECIEEE%20International%20Standard%20-%20Systems%20and%20software%20engineering%20--%20Life%20cycle%20processes%20--Requirements.pdf), §§5.2, 6.4–6.5, 8.4 and 9.5. Read from a direct download of the supplied full PDF.
+- Edition cross-check, accessed 2026-11-05. [29148:2018 preview](https://cdn.standards.iteh.ai/samples/iso/iso-iec-ieee-29148-2018/83bc3eab969b40498921274f8cfb609d/iso-iec-ieee-29148-2018.pdf), table of contents only, and [ISO edition status](https://www.iso.org/standard/72089.html).
 
 ## Links
 
