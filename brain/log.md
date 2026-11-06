@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-03
+updated: 2026-11-07
 tags: [log]
 requirements: []
 sources: []
@@ -32,3 +32,6 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-03 | brain-ingest | coDEmaVEriCK06 (+ Claude) | Ingested topic 8 answers "Database locking & concurrency control" (SQLite, PostgreSQL and Python sqlite3 docs): BEGIN IMMEDIATE + WAL + busy_timeout, SELECT ... FOR UPDATE, pessimistic locking, deadlocks and retries | [[database-locking]]
 - 2026-11-03 | update | coDEmaVEriCK06 (+ Claude) | Reframed topic 8 note around PostgreSQL (team decision): FOR UPDATE in ascending ID order as v1 design, Read Committed re-check (transaction-iso docs), 40P01 retry, opposite-direction deadlock test; SQLite moved to considered alternative | [[database-locking]]
 - 2026-11-04 | review-fix | coDEmaVEriCK06 (+ Claude) | Applied PR #12 review (Taneesh-Bhojawala): split server vs client retries, same-transaction idempotency record, narrowed lock-order claim, exact-balance and entry-pair test assertions, forced-race negative control, BEGIN IMMEDIATE journal modes, Python autocommit commit()/rollback() no-op (Python sqlite3 docs) | [[database-locking]], [[idempotency-keys]]
+- 2026-11-07 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested AWS "Architectural decision record process" with ADR scope, ownership, review states and replacement history; distinguished repository rules from a proposed ledger workflow (SE-3, SE-5, SB-3, SB-5) | [[architecture-decision-records]]
+- 2026-11-07 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested Michael Nygard's "Documenting Architecture Decisions" with decision motivation, competing forces, consequences and preserved history; added proposed ledger rationale and follow-up examples (SE-3, SE-5, SB-3) | [[architecture-decision-records]]
+- 2026-11-07 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested MADR 4.0.0 template guidance and proposed a reusable Nygard-format ADR template in brain/templates/adr-template.md for team review (SE-3, SE-5, SB-3) | [[architecture-decision-records]]
