@@ -63,21 +63,6 @@ This note records what we learned about ADRs. Ingesting it does not approve a da
 
 Nygard introduces ADRs in an Agile setting. Our course's stage checkpoints also involve decisions that develop through research, review and implementation. We can apply the record structure within those checkpoints; adopting Scrum, sprints or another development method would be a separate team decision.
 
-### Explain the forces behind a ledger choice
-
-**Illustrative reading checklist for a future FR-3 ADR, not a chosen concurrency design:**
-
-| Question | What the ledger team should make explicit |
-|---|---|
-| What outcome is required? | Simultaneous incoming and outgoing transfers must preserve correct balances under FR-3. |
-| What pressures must be balanced? | Money integrity, behavior under contention, recovery responsibilities, setup effort and the team's ability to implement and explain the approach. Required outcomes remain obligations. |
-| Which facts support the context? | Cite the course requirements and verified database behavior in [[database-locking]]. Identify assumptions about workload or deployment instead of inventing them. |
-| What would show the consequences honestly? | Explain which operations must coordinate, what waiting or retry behavior may occur, and what tests must demonstrate for the selected approach. Check those effects against the mechanism actually chosen. |
-
-For example, calling an approach "the easiest and safest" leaves both judgments unexplained. A useful context identifies the overlapping operations and failure risks; the rationale then explains how the selected mechanism addresses them under the team's constraints. If the approach introduces waiting or retries, acknowledge their cost alongside its integrity benefits. Neither a simpler setup nor a faster response justifies violating a required money invariant.
-
-The choice should be stated clearly enough for a future contributor to identify which implementation follows it. The consequences should help that contributor recognize when the surrounding circumstances have changed and a replacement proposal deserves review. A research claim about a database feature is supporting evidence; the team still has to justify how its design uses that feature.
-
 ### Recognize the kinds of choices that need discussion
 
 **Illustrative ledger examples, not selected designs or a required list of ADRs:**
@@ -102,31 +87,20 @@ The frontmatter `status: draft` on this research note describes the note's revie
 
 The ADR decision log and `brain/log.md` serve different purposes in this repository: the former records architectural choices and their status; the latter records brain activity. A source-ingest entry cannot establish that the team accepted an architectural choice.
 
-### Proposed application during a concurrency decision
+### Worked example for a future FR-3 ADR
 
-**Illustrative workflow for later design work, not an approved process or actual ADR:**
+This example shows how the team could document a concurrency decision during design.
 
-1. Identify the FR-3 problem and cite the project requirement and relevant locking research. The context should describe overlapping money movements and the constraints the chosen approach must satisfy.
-2. Assign an owner and write a Proposed ADR. Explain the chosen approach, supporting reasoning, costs and failure-handling responsibilities. Teammates review the proposal through the required PR process.
-3. If reviewers identify an unresolved retry case, keep the ADR Proposed, assign the follow-up, and schedule another review when the proposal is ready. If the team rejects the approach, preserve why. If it accepts the approach, record the decision date, version, stakeholders and approval reference rather than presenting a suggestion as accepted.
-4. After acceptance, compare implementation against that ADR. If the implementation conflicts, bring it into alignment or seek agreement on a replacement decision before treating the changed approach as approved.
-5. If a later decision replaces the approach, retain the earlier rationale, mark its status and replacement reference, and review affected code, tests and skill steps. Update the **SE-5** links so reviewers can follow the change.
-
-Under this proposed approach, substantive changes to an accepted rationale belong in a new reviewed ADR. Updating the old status and replacement link preserves the decision history; it does not erase it. AWS's suggested review meeting and reading time are process examples, not additional course requirements.
-
-Nygard's example directory is a convention from his projects. Use this repository's `docs/adr/` location and filename convention described above. His suggested length is a readability guide; preserve the reasoning and required references when adapting it.
+1. **Context.** Describe which incoming and outgoing transfers can overlap and which balance and ledger invariants FR-3 requires. Cite the [[financial-ledger-project-requirements]] and the relevant database behavior in [[database-locking]]. Mark unsupported workload or deployment assumptions with `**ASSUMPTION:**` for team confirmation.
+2. **Decision.** State the chosen coordination mechanism clearly enough to guide implementation. Explain how it preserves balances under contention and why it fits the team's setup and implementation constraints. Compare the meaningful alternatives.
+3. **Consequences and verification.** Explain which operations must coordinate, when requests may wait or retry, and who handles failures. Name the tests that will check overlapping transfers and recovery, and state their expected outcomes for balances and ledger entries. Record planned tests separately from executed evidence.
+4. **Review and follow-up.** Assign an owner and start Proposed. Keep unresolved cases, such as a retry path, visible for another PR review. Record the team's decision and review reference. If a later ADR supersedes the choice, retain the earlier rationale, link the replacement, and update affected code, tests, skill steps and SE-5 links.
 
 ### Follow consequences into later decisions
 
 **Illustrative dependency:** if a future FR-2 decision adopts an expiring replay-response store, it raises questions about cleanup and safe handling of an uncertain result after expiry. [[idempotency-keys]] discusses a permanent business reference as an additional protection. Those consequences may motivate another decision or an explicitly linked part of the original decision. Confirm the accepted scope and API contract before treating either design as final.
 
 Use **SE-5** links to follow this relationship into issues, PRs, tests, skill scenarios and brain notes. This helps a future reviewer understand why a follow-up exists and which assumptions to reassess when the parent choice changes.
-
-### Make the reasoning useful to a future teammate
-
-For a future FR-3 ADR, a statement such as "use database locking" leaves much unexplained. The context should identify the money movements that can overlap, the balance and ledger invariants to preserve, and the transaction assumptions. The decision should identify the selected coordination approach clearly enough to guide implementation.
-
-Its consequences should describe the practical responsibilities created by that choice: which operations must follow the coordination rule, how the transaction handles failure, and which concurrency and recovery tests need evidence. Cite supporting research and distinguish its established facts from assumptions the team still needs to confirm. These are proposed ways to apply the article's context–decision–consequences structure to our project.
 
 ### Adapt MADR guidance within our Nygard format
 
@@ -141,9 +115,7 @@ Its consequences should describe the practical responsibilities created by that 
 | Consequences | Capture benefits, costs and other effects. Add a proportionate confirmation plan and relevant conditions for reconsideration. |
 | References | Cite the supporting brain research, requirement source and related work. This retains the repository's SB-3 citation requirement. |
 
-For an FR-3 decision, a confirmation plan might identify the concurrency scenario, expected money invariants and the test that will exercise them. Keep that test marked planned until it exists and has execution evidence. The plan should explain what would demonstrate adherence to the decision; a general statement that CI passes leaves the relevant evidence unclear.
-
-The proposed [ADR template](../templates/adr-template.md) implements this adaptation. It is a reusable document skeleton awaiting team review. Completed ADRs belong in `docs/adr/ADR-NNN-kebab-title.md`; this template's location in `brain/templates/` does not turn them into vault notes or require the brain-note YAML schema.
+The proposed [ADR template](../../docs/adr/template.md) implements this adaptation and sits alongside project ADRs. Copy it to `docs/adr/ADR-NNN-kebab-title.md` when drafting a decision.
 
 Its extra prompts can be removed when they do not apply. A small decision does not need an elaborate scoring exercise or an invented set of alternatives. Explain the actual choice and evidence clearly. Team review must settle whether to adopt the template and any further conventions; adding it here does not approve an architectural decision or change the drafting skill.
 

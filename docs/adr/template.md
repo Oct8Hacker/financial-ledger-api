@@ -9,7 +9,6 @@ Keep the status Proposed until the team accepts the decision.
 This skeleton follows skills/brain-query/SKILL.md, Mode B.
 Optional prompts adapt ideas from MADR 4.0.0:
 https://raw.githubusercontent.com/adr/madr/4.0.0/template/adr-template.md
-The research and adaptation are explained in brain/inbox/architecture-decision-records.md.
 -->
 
 # ADR-{{number}}: {{title}}
@@ -33,6 +32,9 @@ When superseded, retain this record and link to the accepted replacement.
 {{problem-and-required-outcomes}}
 
 {{relevant-facts-constraints-and-assumptions}}
+
+<!-- Mark any assumption without a supporting brain note with **ASSUMPTION:**
+and state what the team needs to confirm. -->
 
 <!-- Identify the drivers and competing options relevant to this decision.
 The following prompts can be combined into prose or removed when inapplicable.
@@ -61,10 +63,8 @@ for reassessment. Distinguish planned verification from executed evidence. -->
 
 ## References
 
-- [ADR research](../../brain/inbox/architecture-decision-records.md)
 - {{decision-specific-brain-note-link}}
 - {{requirement-source-and-relevant-issue-pr-or-document-links}}
 
-<!-- Cite at least one supporting brain note under SB-3. Select research
-that actually supports this decision; the general ADR note explains the method.
+<!-- Cite at least one brain note that supports this decision under SB-3.
 Use relative Markdown links from docs/adr/, where this completed document lives. -->
