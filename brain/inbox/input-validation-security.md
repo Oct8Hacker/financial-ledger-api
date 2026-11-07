@@ -119,7 +119,7 @@ The ten most common API security risks (OWASP), with the ones most relevant to a
 | `Idempotency-Key` header | Published key format, checked **before** any lookup | See [[idempotency-keys]] |
 | Whole body | `Content-Type: application/json` (else 415); size limit (else 413) | No unknown fields; all required fields present |
 
-- **Syntax errors vs semantic errors:** malformed JSON or a wrong type → **400**; well-formed but invalid (negative amount, currency mismatch) → **422**. Both use RFC 9457 problem details listing the bad fields. This matches the draft mapping in `rest-api-design` (PR #10).
+- **Syntax errors vs semantic errors:** malformed JSON or a wrong type → **400**; well-formed but invalid (negative amount, currency mismatch) → **422**. Both use RFC 9457 problem details listing the bad fields. This matches the draft mapping in [[rest-api-design]].
 - **Mass assignment and FR-4:** each endpoint gets its own request DTO with only the fields a client may send. Clients can never set `balance`, entry IDs, `status`, `created_at` or ledger hashes. Balances only change by **appending** ledger entries. Posted rows never change at all: a correction is a new, linked reversal transaction ([[immutable-ledger-reversals]], FR-4). Unknown fields are rejected, not silently ignored.
 - **Parameterized queries everywhere**, including the idempotency-key lookup. Validation alone doesn't prevent SQL injection.
 - **Authentication in v1:** per the v1 draft, a single admin API key protects **only the admin operations: reversal, reconciliation and verify**. Ordinary operations (create wallet, deposit, transfer, read) need no key in v1; per-user login is v2. The admin key goes in a request **header**, never in the URL, is compared in constant time (our addition, not from these sources) and is never logged. It lives in an environment variable, never in the repo (AGENTS.md rule 3).
@@ -128,7 +128,7 @@ The ten most common API security risks (OWASP), with the ones most relevant to a
 - **Allowed methods:** only the methods in our endpoint table; everything else **405**, especially `PUT`/`DELETE` on transfers and ledger entries (FR-4).
 - **Workflow rules (out-of-order execution):** a reversal **appends** a separate transaction linked to the original; the original's rows are never updated (FR-4). The API reports a transfer as "reversed" by **following that link**, not by changing a stored status. Only an existing, unreversed transfer can be reversed, and a repeated reversal request must **never create a second reversal**. The server enforces this, not the client.
 - **Errors and logs:** generic problem-details messages, no stack traces or SQL. Log validation and authentication failures with metadata only: no API keys, no full bodies.
-- **Response headers:** `Cache-Control: no-store` on balance and ledger responses (matches "don't cache financial data" in `rest-api-design`), `Content-Type: application/json` or `application/problem+json`, `X-Content-Type-Options: nosniff`. CORS off unless the demo client needs it.
+- **Response headers:** `Cache-Control: no-store` on balance and ledger responses (matches "don't cache financial data" in [[rest-api-design]]), `Content-Type: application/json` or `application/problem+json`, `X-Content-Type-Options: nosniff`. CORS off unless the demo client needs it.
 - **Rate limiting is a v2 proposal** (the v1 draft defers it to v2). When added: a request rate limiter per caller (token bucket) returning **429** with problem details. It only works once callers have their own credentials: a per-key limit on a shared key counts everyone together, and v1's ordinary callers have no key at all.
 - **Throttling is not balance safety.** A limit on `POST /transfers` doesn't stop two transfers from overdrawing one wallet. Balance safety comes from the database transaction and locking (FR-3, [[database-locking]]), and is tested directly (race test below).
 - **Inventory (API9, SE-7):** every endpoint and version is in the OpenAPI document; no undocumented debug endpoints.
@@ -165,5 +165,5 @@ The ten most common API security risks (OWASP), with the ones most relevant to a
 - Project: [[stage-1-requirements]]
 - Requirements: [[financial-ledger-project-requirements]] (FR-1, FR-4, TQ-4, TQ-6, security testing)
 - Related: [[idempotency-keys]], [[representing-money]], [[immutable-ledger-reversals]]
-- Related, not merged yet: `rest-api-design` (PR #10)
+- Related: [[rest-api-design]] (status codes, RFC 9457 errors)
 - Planned: `concurrency-testing`
