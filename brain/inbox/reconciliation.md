@@ -3,13 +3,14 @@ title: Ledger reconciliation
 type: research
 author: OmAghera
 created: 2026-11-06
-updated: 2026-11-06
+updated: 2026-11-07
 tags: [reconciliation, ledger, stage-1, consistency]
 requirements: [FR-1, FR-3, FR-4, FR-5, TQ-3, TQ-6]
 sources:
   - https://docs.tigerbeetle.com/coding/financial-accounting/
   - https://docs.stripe.com/reports/balance
   - https://www.postgresql.org/docs/current/transaction-iso.html
+  - research-topics-v1.md
   - financial-ledger-project-requirements.md
 status: draft
 ---
@@ -22,12 +23,21 @@ Research for Topic 4. The endpoint behavior below is a Stage 1 proposal for huma
 
 ## Key points
 
-- Double-entry bookkeeping balances debits against credits. For our project, include all accounts, including the system funding account, and check each currency separately; never add INR and JPY together. See TigerBeetle and [[double-entry-bookkeeping]].
-- For customer wallets modeled as liabilities, the ledger-derived balance is credits minus debits. Asset funding accounts use debits minus credits instead. Initialization must have ledger backing, not an unexplained starting balance (FR-1).
-- Balanced ledger totals do not prove that stored wallet balances are correct. FR-5 needs both checks. They also cannot prove that a payment went to the intended recipient or that a balanced duplicate never occurred; authorization and idempotency remain separate controls.
-- Stripe's Balance Summary connects starting balance, activity, payouts and ending balance, with explicit currency fields. It illustrates explaining a balance through recorded activity; it is not our endpoint specification. Its exported net_amount uses major units, whereas our proposed calculations use exact integer minor units (TQ-6).
-- PostgreSQL Read Committed gives successive ordinary SELECT queries fresh snapshots even within one transaction. Repeatable Read shares the snapshot established by the first non-transaction-control statement. A read-only reconciliation using that snapshot avoids mixing before-transfer and after-transfer values.
-- Detection and repair are separate actions. A balance cache error does not justify a new money transfer. If a posted transaction itself is wrong, append a reversal/correction under the FR-4 rules rather than altering ledger rows.
+### What does credits = debits prove?
+
+Across all accounts in one currency, equal totals prove that recorded debits and credits offset in aggregate. Include the system funding account when summing postings. A missing INR 5 debit in one transaction and a missing INR 5 credit in another cancel in the totals. To detect those errors, also check each transaction in its currency. Even a balanced transaction can credit the wrong wallet.
+
+Draft FR-1.10 requires a separate comparison for each currency. Adding INR to JPY would hide which currency has a discrepancy. See the draft currency rules in [[representing-money]].
+
+### How do we check stored balances against ledger sums?
+
+For every customer wallet, sum its posted credits and subtract its posted debits, then compare the result with its stored balance. A wallet with no entries has an expected balance of zero. Customer wallets are liabilities from the operator's perspective. For the funding asset, debits increase its balance and credits decrease it. [TigerBeetle financial accounting](https://docs.tigerbeetle.com/coding/financial-accounting/)
+
+Use one snapshot for the entire comparison. In PostgreSQL, successive ordinary queries under Read Committed can see a transfer commit between reads. A read-only Repeatable Read transaction sees one snapshot and incurs no serialization conflicts, so the scan needs no retry loop for that particular failure. [PostgreSQL Repeatable Read](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-REPEATABLE-READ)
+
+### What should the endpoint return on a mismatch?
+
+For a completed scan, propose HTTP 200 with a mismatch outcome. Identify the affected currency or wallet and show the totals or balances that differ, in explicit units. For a wallet, report the signed difference as stored minus ledger-derived. Leave repair to a separate action. Stripe's Balance Summary illustrates why each reported amount needs a currency and a unit. [Stripe Balance Summary](https://docs.stripe.com/reports/balance#balance-summary)
 
 ## How it applies to our project
 
