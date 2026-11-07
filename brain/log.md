@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-02
+updated: 2026-11-03
 tags: [log]
 requirements: []
 sources: []
@@ -26,11 +26,21 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-02 | brain-ingest | OmAghera (+ Codex) | Ingested "Supported currencies" (Stripe) | [[representing-money]]
 - 2026-11-02 | brain-ingest | OmAghera (+ Codex) | Ingested "Floating-Point Arithmetic: Issues and Limitations" (Python) | [[representing-money]]
 - 2026-11-02 | brain-ingest | OmAghera (+ Codex) | Ingested "Global Financial Data Standards" (SIX) | [[representing-money]]
+- 2026-11-02 | brain-ingest | Oct8Hacker (+ Claude) | Ingested "Best practices for REST API design" (John Au-Yeung, Stack Overflow Blog) | [[rest-api-design]]
+- 2026-11-02 | brain-ingest | Oct8Hacker (+ Claude) | Added "HTTP response status codes" (MDN Web Docs) to existing note | [[rest-api-design]]
+- 2026-11-02 | brain-ingest | Oct8Hacker (+ Claude) | Added RFC 9457 "Problem Details for HTTP APIs" to existing note: error body format, extensions, security | [[rest-api-design]]
+- 2026-11-02 | brain-ingest | Oct8Hacker (+ Claude) | Added "OpenAPI Specification v3.2.1" to existing note: document structure, responses, security schemes (SE-7) | [[rest-api-design]]
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Addressed PR #7 feedback on currency exponents, ledger separation, SQLite storage and draft FR-1 rules | [[representing-money]]
 - 2026-11-03 | brain-ingest | OmAghera (+ Codex) | Ingested "Correcting Transfers" | [[immutable-ledger-reversals]]
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Documented and sourced database enforcement options for FR-4 in PR #9 | [[immutable-ledger-reversals]]
+- 2026-11-03 | brain-ingest | coDEmaVEriCK06 (+ Claude) | Ingested topic 8 answers "Database locking & concurrency control" (SQLite, PostgreSQL and Python sqlite3 docs): BEGIN IMMEDIATE + WAL + busy_timeout, SELECT ... FOR UPDATE, pessimistic locking, deadlocks and retries | [[database-locking]]
+- 2026-11-03 | update | coDEmaVEriCK06 (+ Claude) | Reframed topic 8 note around PostgreSQL (team decision): FOR UPDATE in ascending ID order as v1 design, Read Committed re-check (transaction-iso docs), 40P01 retry, opposite-direction deadlock test; SQLite moved to considered alternative | [[database-locking]]
+- 2026-11-04 | review-fix | coDEmaVEriCK06 (+ Claude) | Applied PR #12 review (Taneesh-Bhojawala): split server vs client retries, same-transaction idempotency record, narrowed lock-order claim, exact-balance and entry-pair test assertions, forced-race negative control, BEGIN IMMEDIATE journal modes, Python autocommit commit()/rollback() no-op (Python sqlite3 docs) | [[database-locking]], [[idempotency-keys]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Ingested "Hash chain" (Wikipedia) | [[ledger-hash-chain]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Bitcoin: A Peer-to-Peer Electronic Cash System" (Nakamoto) to existing note: chained timestamps, previous-block hash | [[ledger-hash-chain]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Secure Audit Logs to Support Computer Forensics" (Schneier & Kelsey) to existing note: MAC chain, verification, limits | [[ledger-hash-chain]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added RFC 2104 "HMAC: Keyed-Hashing for Message Authentication" to existing note | [[ledger-hash-chain]]
+- 2026-11-05 | brain-ingest | coDEmaVEriCK06 (+ Claude) | Ingested topic 6 answers "ACID transactions" (PostgreSQL transactions, WAL, WAL settings, constraints, CREATE TRIGGER docs; Wikipedia ACID): one transaction per money movement, crash-midway worked example, consistency split between constraints and service code, synchronous_commit/fsync defaults, failure-injection test idea | [[acid-transactions]]
+- 2026-11-05 | review-fix | coDEmaVEriCK06 (+ Claude) | Fixed four unsupported claims from self-review: aborted-transaction wording (no PostgreSQL docs page states the error message or COMMIT-in-aborted behaviour, so dropped), WAL atomicity wording, fsync "never turn off" instead of default, cited transaction-iso for Read Committed never seeing uncommitted data | [[acid-transactions]]
+- 2026-11-07 | review-fix | coDEmaVEriCK06 (+ Claude) | Applied PR #18 review (Taneesh-Bhojawala): TQ-2 test now fails after a balance update and before COMMIT; idempotency-key rollback split into lock-and-wait vs claim-first; crash example separates failure after first vs second write, with reconciliation catching both | [[acid-transactions]], [[idempotency-keys]]
 - 2026-11-07 | review-fix | Oct8Hacker (+ Claude) | Addressed OmAghera review on #15: atomic chain-head coordination, checkpoint row ID + hash and the unanchored-tail limit, first-detected-break wording and key-secrecy assumption | [[ledger-hash-chain]]
