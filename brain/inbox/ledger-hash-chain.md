@@ -3,9 +3,9 @@ title: Tamper Evidence with Hash Chains
 type: research
 author: Oct8Hacker
 created: 2026-11-04
-updated: 2026-11-04
+updated: 2026-11-07
 tags: [tamper-evidence, hash-chain, hmac, audit-log, ledger, security]
-requirements: [FR-4, FR-5, TQ-1]
+requirements: [FR-3, FR-4, FR-5, TQ-1]
 sources:
   - https://en.wikipedia.org/wiki/Hash_chain
   - https://bitcoin.org/bitcoin.pdf
@@ -69,23 +69,31 @@ status: draft
   - The first row uses a fixed starting value (all zeros), like the paper's `Y_0`.
   - SHA-256 rather than RFC 2104's MD5/SHA-1 examples (see Open questions).
 - **Why HMAC and not plain SHA-256:** with a plain hash, anyone who can write to the database can change a row and **recompute every later hash**, leaving a perfectly valid chain. With HMAC they also need the key. The key lives outside the database (an environment variable), is at least 32 bytes, random, and never logged or committed (AGENTS.md rule 3).
-- **Anchoring (from Bitcoin's timestamp server):** periodically record the latest `row_hash` **somewhere the database can't change**, e.g. in the reconciliation report or an external log. Then even deleting the newest rows (truncating the tail), which a chain alone can't reveal, is caught: the stored hash no longer matches.
-- **Verify step (FR-5):** walk the ledger in insertion order, recompute each `row_hash` from the previous one, and compare with the stored value. The first mismatch shows exactly which row was changed; rows before it are trustworthy (Schneier & Kelsey's forensics rule). Report it in the reconciliation response alongside credits = debits and balances = ledger sums. The PDF doesn't prescribe a separate verify endpoint, so adding it to reconciliation is our choice ([[financial-ledger-project-requirements]]).
-- **Concurrency (FR-3), our observation:** each row needs the hash of the row before it, so ledger inserts must happen **in a single, strict order**. Two transfers committing at once must not both chain from the same previous row. This needs a lock or sequence on the "chain head" and should be covered in `database-locking`.
+- **Anchoring (from Bitcoin's timestamp server):** periodically record a **checkpoint**, the **row ID and its `row_hash`**, somewhere the database can't change (e.g. the reconciliation report or an external log). Verification then checks that the row with that ID still exists and still has that hash. Comparing against a specific row, not the current head, means normal new transfers don't raise a false alarm.
+  - **Limitation: the unanchored tail.** A checkpoint only protects history **up to that row**. If row 100 is anchored, someone with write access could add and then delete rows 101–110 and nothing would detect it. Rows after the latest checkpoint are only as safe as the chain and the key. More frequent checkpoints shrink this window; they can't remove it.
+- **Verify step (FR-5):** walk the ledger in insertion order, recompute each `row_hash` from the previous one, and compare with the stored value. The first mismatch is the **first detected break in the chain**, not necessarily the row that was tampered with:
+  - A **changed** row fails at that row (its contents no longer match its stored hash).
+  - A **deleted** row makes verification fail at the **next** row, which wasn't touched (its stored hash was built on the missing row).
+  - Rows before the first break can be trusted **only while the HMAC key has stayed secret**. Anyone with the key and write access can rebuild the whole chain consistently, so a clean verify run says nothing about a leaked key. (Schneier & Kelsey's stronger "everything before the first invalid entry is genuine" relies on their evolving keys, where old keys are deleted.)
+
+  Report the result in the reconciliation response alongside credits = debits and balances = ledger sums. The PDF doesn't prescribe a separate verify endpoint, so adding it to reconciliation is our choice ([[financial-ledger-project-requirements]]).
+- **Concurrency (FR-3), our observation:** each row needs the hash of the row before it, so ledger inserts must happen **in a single, strict order**. Two transfers committing at once must not both read the same previous hash, or the chain **forks**. A sequence alone doesn't prevent this: it gives each row a distinct number, but not a coordinated read of the previous hash (pointed out by OmAghera in the review of #15). **Reading the chain head, writing the new ledger rows and advancing the head must happen atomically, in the same transaction.** The exact mechanism (e.g. locking a single chain-head row) is an ADR decision; see [[database-locking]].
 - **Deterministic serialization:** the same row must always produce the same bytes before hashing (field order, number format, timestamp format). Otherwise the verify step reports false tampering. This is the same problem as the idempotency fingerprint ([[idempotency-keys]]).
 - **Reversals stay in the chain:** a correction is a new entry ([[immutable-ledger-reversals]]), so the original and its reversal are both chained. The history is complete and visible.
 - **Tests (TQ-1):**
   - Unit tests: the hash of a known row is stable; changing any field changes the hash.
-  - Change one old row directly in the database → verify reports that row.
-  - Delete a middle row → verify reports a broken link.
-  - Delete the newest rows → caught only by the anchored hash.
+  - Change one old row directly in the database → verify fails **at that row**.
+  - Delete a middle row → verify fails at the **next** row (the first detected break), not at the deleted one.
+  - Delete rows up to and including an anchored checkpoint → caught, because the checkpoint row is missing or its hash differs.
+  - Add and then delete rows **after** the latest checkpoint → **not detected**. This test documents the known limit instead of expecting a failure.
+  - Two concurrent transfers → both rows chain correctly, one after the other; no two rows share the same previous hash (no fork).
   - Recompute the whole chain with plain SHA-256 but not the key → HMAC verification still fails.
 
 ## Open questions
 
 - **Key rotation:** RFC 2104 says to refresh keys periodically, but old rows must stay verifiable. Do we store a key ID on each row, re-sign the chain, or keep one key for v1?
 - **Forward-secure keys:** should we evolve the key after each entry like Schneier & Kelsey (`A_(j+1) = hash(A_j)`, old key deleted)? It protects older rows if the server is taken over, but the verifier then needs the starting key. Probably v2.
-- **Where to anchor the latest hash,** and how often: every reconciliation run, daily, or after each transfer?
+- **Where to store checkpoints,** and how often: every reconciliation run, daily, or after each transfer? More often means a smaller unprotected tail.
 - **One chain for the whole ledger, or one per wallet?** One chain is simplest but serializes every insert; per-wallet chains allow parallel transfers but a transfer touches two wallets.
 - **Outdated examples in RFC 2104:** it dates from 1997 and its examples use MD5 and SHA-1, which are no longer recommended for new designs. It even suggests MD5 for speed. The HMAC construction itself is still standard; we pair it with SHA-256. A current source on hash choice (e.g. NIST FIPS 180-4) has not been ingested.
 - **Wikipedia caveats:** the article is flagged for needing more citations, and its main definition (h applied repeatedly to one value, as in one-time passwords) differs from the ledger-style "previous hash + new data" chain, which comes from the Bitcoin paper and Schneier & Kelsey.
@@ -101,4 +109,5 @@ status: draft
 - Project: [[stage-1-requirements]]
 - Requirements: [[financial-ledger-project-requirements]] (FR-4 tamper evidence, FR-5 reconciliation)
 - Related: [[immutable-ledger-reversals]] (prevention layer), [[idempotency-keys]] (deterministic hashing), [[double-entry-bookkeeping]]
-- Planned: `database-locking`, `acid-transactions`
+- Related: [[database-locking]] (chain-head coordination)
+- Planned: `acid-transactions`

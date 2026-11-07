@@ -33,3 +33,4 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Bitcoin: A Peer-to-Peer Electronic Cash System" (Nakamoto) to existing note: chained timestamps, previous-block hash | [[ledger-hash-chain]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Secure Audit Logs to Support Computer Forensics" (Schneier & Kelsey) to existing note: MAC chain, verification, limits | [[ledger-hash-chain]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added RFC 2104 "HMAC: Keyed-Hashing for Message Authentication" to existing note | [[ledger-hash-chain]]
+- 2026-11-07 | review-fix | Oct8Hacker (+ Claude) | Addressed OmAghera review on #15: atomic chain-head coordination, checkpoint row ID + hash and the unanchored-tail limit, first-detected-break wording and key-secrecy assumption | [[ledger-hash-chain]]
