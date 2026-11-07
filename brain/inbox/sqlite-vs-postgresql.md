@@ -51,7 +51,7 @@ Research note for topic 9 (feeds the stack ADR; FR-3, FR-4, TQ-5). Part of [[sta
 What this means for us:
 - **FR-4 (append-only ledger):** SQLite can only use triggers, which anyone with schema access can drop. PostgreSQL can also `REVOKE UPDATE` and `DELETE` from the app's role, a stronger guarantee as long as that role does not own the tables, since an owner can re-grant its own privileges (see [[immutable-ledger-reversals]]).
 - **Money as integers (TQ-6):** PostgreSQL's strict types reject text in a balance column by default; in SQLite we would need `STRICT` tables (see [[representing-money]]).
-- **Debits = credits:** neither database's `CHECK` can see other rows. Only PostgreSQL offers a deferred constraint trigger (constraint triggers must be AFTER ... FOR EACH ROW) that could check the rule at the end of the transaction (see topic 6).
+- **Debits = credits:** neither database's `CHECK` can see other rows. Only PostgreSQL offers a deferred constraint trigger (constraint triggers must be AFTER ... FOR EACH ROW) that could check the rule at the end of the transaction (see [[acid-transactions]]).
 
 ### 3. Setup locally and in CI (TQ-5)
 
@@ -110,4 +110,4 @@ Fallback: all database access goes through one storage interface (SE-6), so the 
 
 ## Links
 
-- Related: [[stage-1-requirements]], [[database-locking]], [[immutable-ledger-reversals]], [[representing-money]]
+- Related: [[stage-1-requirements]], [[database-locking]], [[immutable-ledger-reversals]], [[representing-money]], [[acid-transactions]]
