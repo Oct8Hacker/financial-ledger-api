@@ -3,7 +3,7 @@ title: PARA and the Team's Second Brain
 type: research
 author: Taneesh-Bhojawala
 created: 2026-11-02
-updated: 2026-11-04
+updated: 2026-11-07
 tags: [para, second-brain, knowledge-management, code-method, obsidian, wikilinks, traceability, agent-skills]
 requirements: [SB-1, SB-3, SB-6, SE-1, SE-5]
 sources: [https://fortelabs.com/blog/para/, https://fortelabs.com/blog/basboverview/, https://obsidian.md/help/links, https://agentskills.io/home, https://agentskills.io/specification, skills/brain-ingest/SKILL.md, skills/brain-refine/SKILL.md, skills/brain-query/SKILL.md]
@@ -88,7 +88,7 @@ These examples apply PARA to the ledger repository. [Repository folder conventio
 
 - **SB-1.** Link this research to the learning path and Stage 1 work so a teammate can find it from related notes.
 - **SB-3.** A future skill or ADR that explains how we organise knowledge can cite this research as background.
-- **SB-6.** This draft records Taneesh-Bhojawala's research contribution, with AI assistance recorded in [[log]]. Human review is still pending.
+- **SB-6.** This draft records Taneesh-Bhojawala's research contribution, with AI assistance recorded in [[log]]. Teammate feedback is recorded in [PR #13](https://github.com/Oct8Hacker/financial-ledger-api/pull/13).
 - Break an ongoing responsibility into a project with a clear outcome and concrete tasks. Completing this research note involves reading the sources, recording takeaways, checking the draft and obtaining teammate review.
 
 ### Applying CODE to transfer-retry research
@@ -97,8 +97,8 @@ These examples apply PARA to the ledger repository. [Repository folder conventio
 |---|---|
 | Capture | Record the assignment’s requirement that a repeated transfer request must avoid a second charge. Keep the source and page reference for FR-2. Relevant constraints merit capture even when they are unsurprising. |
 | Organize | Start the research note in `brain/inbox/` and link it to the ledger requirements and Stage 1 work. When the team sorts the inbox, it can file the reusable research under `resources/`. |
-| Distill | Summarise the required behaviour in a few lines. Keep the original PDF available for checking the wording and mark questions such as key lifetime as design decisions still to make. |
-| Express | Draft a testable SRS requirement for transfer retries. Later, link it to the test that verifies a repeated request causes one transfer. Record the reasoning behind any significant design choice in an ADR. |
+| Distill | Summarise FR-2 as one transfer per logical request. The [[idempotency-keys]] note proposes a 24-hour key lifetime and a permanent `reference_id` to identify the original transfer after the key expires. |
+| Express | Draft a testable SRS requirement for FR-2. For the proposed design, simulate losing the response after a transfer commits, then retry within 24 hours with the same key and payload. Verify that the API returns the original transfer ID and the ledger contains one debit/credit pair. Record the rationale in an ADR if the team adopts the proposal. |
 
 The assignment supplies the requirements for this example. SE-1 and SE-5 connect the research workflow to the SRS and traceability. [[financial-ledger-project-requirements]] and [[sdlc-workflow-requirements]]
 
@@ -116,13 +116,9 @@ For `local-check` and `simulate-transfer`, use the description to tell the agent
 
 ## Open questions
 
-- How is a `SKILL.md` written so a teammate can repeat the workflow for `local-check` or `simulate-transfer`?
 - Which runtimes and script commands will be available in the team's chosen client and development environment?
-- What metadata, source references, requirement IDs and links help a teammate find evidence behind a requirement?
 - When should we reuse a note alias through its properties instead of writing display text for each link?
 - How should we keep heading links useful when we reorganise the requirements summaries?
-- How should duplicate notes, unsupported claims and incorrect AI summaries be detected and reviewed?
-- How does research feed into an SRS, ADR or test through traceability?
 
 ## Sources
 
