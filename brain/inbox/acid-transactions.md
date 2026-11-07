@@ -3,7 +3,7 @@ title: "ACID transactions"
 type: research
 author: coDEmaVEriCK06
 created: "2026-11-05"
-updated: "2026-11-05"
+updated: "2026-11-07"
 tags: [stage-1, research, transactions, postgresql]
 requirements: [FR-1, FR-3, TQ-2]
 sources:
@@ -43,11 +43,11 @@ Notes on two of the letters:
 
 ### 2. What goes wrong in a transfer without atomicity
 
-Without a transaction, each write commits on its own. If the process crashes after the first write:
+Without a transaction, each write commits on its own. What is left behind depends on where the process crashes:
 
-- A's debit entry exists, but B's credit entry does not.
-- ₹100 has left A and arrived nowhere. This is the "vanishing money" problem from the project brief.
-- Every individual row looks valid, so nothing fails at the time. Only reconciliation (debits ≠ credits) would reveal it later.
+- **After the first write (debit entry inserted):** there is an unmatched debit entry for A, but both stored balances are unchanged. A's stored balance (₹100) no longer matches the sum of A's ledger entries, and total debits ≠ total credits.
+- **After the second write (A's balance updated):** A's stored balance drops to ₹0, as in the worked example in section 4. A's balance now matches its ledger entries, but B's credit entry and balance update never happened, so total debits ≠ total credits. ₹100 has left A and arrived nowhere. This is the "vanishing money" problem from the project brief.
+- Every individual row looks valid, so nothing fails at the time. Only FR-5 reconciliation would reveal it later: it catches both cases, through the balance ≠ ledger-sum check and the debits ≠ credits check after the first write, and through the debits ≠ credits check after the second.
 
 The same happens without a crash if a later write fails for any reason, such as a constraint violation.
 
@@ -73,13 +73,15 @@ Transfer ₹100 from A (₹100) to B (₹0). The process crashes after step 2.
 
 ## How it applies to our project
 
-- Every operation that moves money (deposit, transfer, reversal) runs as **one** transaction. The idempotency record is written in the same transaction (topic 10, [[idempotency-keys]]), so a rolled-back transfer also leaves no key behind and a retry is still allowed.
+- Every operation that moves money (deposit, transfer, reversal) runs as **one** transaction. What rollback does to the idempotency key depends on the design still open in [[idempotency-keys]] (topic 10):
+  - **Lock-and-wait:** the key row is created in the same transaction as the transfer, so a rollback removes the key too and a retry with the same key is still allowed.
+  - **Claim-first:** the key row is committed as `in_progress` in its own transaction before the transfer starts, so it can still exist after the transfer rolls back. Either way, the failed transfer leaves no ledger entries, no balance changes and no recorded success response.
 - The balance check and the writes happen inside the transaction, after the wallets are locked, so they see the same data ([[database-locking]]).
 - Settings: keep `synchronous_commit` at its default (`on`) and never turn `fsync` off, and declare constraints in the schema: `CHECK (balance >= 0)`, `CHECK (amount > 0)` on ledger entries, `UNIQUE` on the idempotency key, and foreign keys.
 
 ### Test idea (TQ-2)
 
-Make the transfer fail on purpose between two writes, for example with a test hook that raises an exception after the debit entry is inserted. Then assert that both balances are unchanged, no ledger entry for that transfer exists, no idempotency record was stored, and reconciliation still reports `ok`. Details in topic 14.
+Make the transfer fail on purpose after at least one wallet balance update and before `COMMIT`, for example with a test hook that raises an exception after A's balance is updated. Then assert that both stored balances are back to their starting values, no ledger entry for that transfer exists, no success response was recorded for the idempotency key (and, with lock-and-wait, no key row exists at all), and reconciliation still reports `ok`. Failing only after the debit entry would test rollback of that one insert, not of a balance update. Details in topic 14.
 
 ## Open questions
 
