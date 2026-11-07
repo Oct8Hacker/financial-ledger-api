@@ -3,7 +3,7 @@ title: "Isolation levels & anomalies"
 type: research
 author: coDEmaVEriCK06
 created: "2026-11-06"
-updated: "2026-11-06"
+updated: "2026-11-07"
 tags: [stage-1, research, concurrency, isolation, postgresql, sqlite]
 requirements: [FR-3]
 sources:
@@ -96,4 +96,4 @@ Full concurrency-test details are in topic 14.
 
 ## Links
 
-- Related: [[stage-1-requirements]], [[database-locking]], [[idempotency-keys]], [[double-entry-bookkeeping]]
+- Related: [[stage-1-requirements]], [[acid-transactions]], [[database-locking]], [[idempotency-keys]], [[double-entry-bookkeeping]]
