@@ -47,10 +47,10 @@ Assert exact outcomes, not just "no error":
 - **Exact counts:** wallet A holds ₹100 and 10 threads each withdraw ₹30, so exactly 3 succeed and 7 are rejected for insufficient funds.
 - **Exact balance of each wallet** involved, not only the total, because a correct total can hide two wrong wallets.
 - **No negative balance** at any point (the `CHECK (balance >= 0)` constraint also enforces this).
-- **No money created or lost:** the sum of all wallet balances plus the funding account is unchanged.
+- **No money created or lost, per currency:** for each currency separately, the sum of that currency's wallet balances plus that currency's funding account is unchanged, so INR is only ever compared with INR (draft FR-1.10, see [[representing-money]]).
 - **Exactly one debit/credit entry pair per successful transfer**, and none for rejected ones (see [[double-entry-bookkeeping]]).
 - **Reconciliation reports `ok`** after every scenario.
-- **Idempotency:** five simultaneous requests with the same key post exactly one transfer, and all five responses are identical (see [[idempotency-keys]]).
+- **Idempotency:** five simultaneous requests with the same key post exactly one transfer. What the duplicates receive depends on the design, which is still open in [[idempotency-keys]]: with lock-and-wait, duplicates wait and then receive the original response; with claim-first, duplicates that arrive while the transfer is still running may receive 409 instead.
 
 ### 3. How to force a failure partway through and prove rollback (TQ-2)
 
@@ -81,8 +81,8 @@ Assert exact outcomes, not just "no error":
 | Scenario | How it is run | Assert |
 |---|---|---|
 | Competing withdrawals | A has ₹100; 10 threads each withdraw ₹30, released by a barrier, one connection each | Exactly 3 succeed, A = ₹10, 3 entry pairs, reconciliation `ok` |
-| Opposite directions | Many A→B and B→A transfers at once; both wallets funded enough | No deadlock error, each wallet's exact expected balance, one entry pair per transfer |
-| Same idempotency key | 5 identical requests released by a barrier | One transfer posted, 5 identical responses |
+| Opposite directions | Many A→B and B→A transfers at once; both wallets funded enough | No deadlock error, each wallet's exact expected balance, one entry pair per transfer, per-currency total (wallets plus that currency's funding account) unchanged |
+| Same idempotency key | 5 identical requests released by a barrier | Exactly one transfer posted; lock-and-wait: duplicates wait and receive the original response; claim-first: duplicates arriving while it is still running may receive 409 (design open in [[idempotency-keys]]) |
 | Blocking | A has ₹100; T1 locks A with `FOR UPDATE` and withdraws ₹80; T2 tries to withdraw ₹80; poll until T2 is waiting on T1; commit T1 | T2 returns only after T1 commits, sees ₹20, and is rejected for insufficient funds |
 | Rollback (TQ-2) | Failure injected after A's debit entry is inserted and A's balance is updated, before COMMIT | Error; both balances back to their starting values; no ledger entry for that transfer; no completed idempotency record or stored success response; reconciliation `ok`; a retry with the same key is allowed and succeeds (topic 10's key-reservation design must allow this) |
 | Negative control | Unsafe plain-`SELECT` version, barrier between read and write | Must fail with a lost update |
@@ -118,4 +118,4 @@ Assert exact outcomes, not just "no error":
 
 ## Links
 
-- Related: [[stage-1-requirements]], [[database-locking]], [[idempotency-keys]], [[double-entry-bookkeeping]], [[acid-transactions]]
+- Related: [[stage-1-requirements]], [[database-locking]], [[idempotency-keys]], [[double-entry-bookkeeping]], [[acid-transactions]], [[representing-money]]
