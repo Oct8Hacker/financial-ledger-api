@@ -3,7 +3,7 @@ title: "Testing concurrency & rollback"
 type: research
 author: coDEmaVEriCK06
 created: "2026-11-06"
-updated: "2026-11-06"
+updated: "2026-11-07"
 tags: [stage-1, research, testing, concurrency, postgresql]
 requirements: [FR-3, TQ-2, TQ-4, TQ-5]
 sources:
@@ -54,15 +54,15 @@ Assert exact outcomes, not just "no error":
 
 ### 3. How to force a failure partway through and prove rollback (TQ-2)
 
-- **Inject the failure between two writes.** Our proposal: use pytest's `monkeypatch` (or a test hook in the transfer service) to make the "insert credit entry" step raise an exception after the debit entry has been inserted.
+- **Inject the failure after real writes, before COMMIT.** Our proposal: use pytest's `monkeypatch` (or a test hook in the transfer service) to raise an exception after A's debit entry has been inserted **and** A's balance has been updated, but before the transaction commits. Failing this late proves that writes already made inside the transaction are undone, not just that nothing was written.
 - **Assert that nothing was saved:**
   - the API returns an error;
-  - both balances are unchanged;
+  - both balances are back to their starting values;
   - no ledger entry exists for that transfer;
-  - no idempotency record was stored;
+  - no completed idempotency record or stored success response exists;
   - reconciliation still reports `ok`.
-- **Then retry with the same idempotency key:** it should now succeed, because the failed attempt left no key behind.
-- **Database-side variant:** make the second write violate a constraint. The error puts the transaction in an aborted state, from which it can only be rolled back, completely or to a savepoint (PostgreSQL, Transactions; topic 6), and the same assertions must hold.
+- **Then retry with the same idempotency key:** a retry with the same key is allowed and succeeds (topic 10's key-reservation design must allow this), because the failed attempt left no completed key behind.
+- **Database-side variant:** make a write after A's balance update violate a constraint. The error puts the transaction in an aborted state, from which it can only be rolled back, completely or to a savepoint (PostgreSQL, Transactions; topic 6), and the same assertions must hold.
 
 ### 4. How to keep these tests reliable
 
@@ -84,7 +84,7 @@ Assert exact outcomes, not just "no error":
 | Opposite directions | Many A→B and B→A transfers at once; both wallets funded enough | No deadlock error, each wallet's exact expected balance, one entry pair per transfer |
 | Same idempotency key | 5 identical requests released by a barrier | One transfer posted, 5 identical responses |
 | Blocking | A has ₹100; T1 locks A with `FOR UPDATE` and withdraws ₹80; T2 tries to withdraw ₹80; poll until T2 is waiting on T1; commit T1 | T2 returns only after T1 commits, sees ₹20, and is rejected for insufficient funds |
-| Rollback (TQ-2) | Failure injected after the debit insert | Error; balances unchanged; no entries; no idempotency record; reconciliation `ok`; retry with the same key succeeds |
+| Rollback (TQ-2) | Failure injected after A's debit entry is inserted and A's balance is updated, before COMMIT | Error; both balances back to their starting values; no ledger entry for that transfer; no completed idempotency record or stored success response; reconciliation `ok`; a retry with the same key is allowed and succeeds (topic 10's key-reservation design must allow this) |
 | Negative control | Unsafe plain-`SELECT` version, barrier between read and write | Must fail with a lost update |
 
 ## How it applies to our project
