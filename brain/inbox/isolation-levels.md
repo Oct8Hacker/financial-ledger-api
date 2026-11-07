@@ -30,9 +30,9 @@ Running example: wallet A holds ₹100 (10000 paise).
 
 - **Dirty read:** a transaction reads data written by another transaction that has not committed yet. If that transaction rolls back, the reader acted on money that never existed.
 - **Nonrepeatable read:** a transaction reads A's balance twice and gets different values, because another transaction committed a change in between.
-- **Phantom read:** a transaction reruns a query with a condition (for example "ledger entries for wallet A") and gets a different set of rows, because another transaction committed new rows.
+- **Phantom read:** a transaction reruns a query with a condition and gets a different set of rows, because another transaction committed new rows in between. In a ledger: T1 selects "ledger entries for wallet A" and sees three rows; T2 commits a new entry for A; T1 runs the same query again and now sees four rows.
 - **Lost update:** two transactions read the same row, both compute a new value from what they read, and both write it. The second write wipes out the first. In a wallet: both read ₹100, both withdraw ₹80 and write ₹20, so ₹160 is paid out but the balance only shows one withdrawal.
-- **Write skew:** two transactions read the same data, then each writes a **different** row. Each write is valid alone, but together they break a rule. Example: a rule "a user's two wallets together must be ≥ 0", both wallets at ₹100. T1 sees a total of ₹200 and withdraws ₹200 from wallet 1; T2 sees the same total and withdraws ₹200 from wallet 2. Neither touched the other's row, so both commit, and the total is −₹200. (Definition and example as in Wikipedia, Snapshot isolation, and Berenson et al.)
+- **Write skew:** two transactions read the same data, then each writes a **different** row. Each write is valid alone, but together they break a rule. Example: a hypothetical rule "a user's two wallets together must hold at least ₹100", both wallets at ₹100. T1 sees a total of ₹200 and withdraws ₹75 from wallet 1 (₹125 would remain, so the check passes); T2 sees the same total and withdraws ₹75 from wallet 2 (the same check passes). Neither touched the other's row, so both commit. Each wallet ends at ₹25, still positive, but the combined balance is ₹50, which breaks the ₹100 combined minimum. (Definition as in Wikipedia, Snapshot isolation, and Berenson et al.; the amounts are our own example.)
 - **Serialization anomaly** (PostgreSQL's general term): a set of transactions commits successfully, but the result could not have come from running them one at a time in any order. Lost updates and write skew are examples (our reading of the definitions).
 
 Dirty, nonrepeatable and phantom reads are the phenomena in the SQL standard's table. Lost update and write skew were formally defined later, in Berenson et al. (1995).
@@ -65,7 +65,8 @@ How each PostgreSQL level behaves:
 |---|---|---|
 | Dirty read | Acting on a transfer that later rolls back | Never possible in PostgreSQL |
 | Nonrepeatable read | A balance changing between two reads | We read each balance once, after locking it with `SELECT ... FOR UPDATE` |
-| Phantom read | Two requests both check "does this idempotency key exist?" and both see no | Our proposal: a `UNIQUE` constraint on the key, so the second insert fails at any isolation level ([[idempotency-keys]]) |
+| Phantom read | A transaction reads "ledger entries for wallet A" twice and the second read includes a row committed in between | Read the entries once per transaction; for multi-read work such as reconciliation (FR-5), use a Repeatable Read snapshot so every query sees the same rows |
+| Race to claim a missing idempotency key | Two requests both check "does this idempotency key exist?", both see no, and both try to process the transfer | Our proposal: a `UNIQUE` constraint on the key, so the second insert fails at any isolation level ([[idempotency-keys]]) |
 | Lost update | The main danger: two withdrawals from the same wallet | Our proposal: `SELECT ... FOR UPDATE` at Read Committed, plus `CHECK (balance >= 0)` |
 | Write skew | Only with a rule across several rows | Not in version 1: our only balance rule is per wallet, and transfers lock the rows they change. It would matter for version 2 features such as holds or limits across wallets. |
 
@@ -77,7 +78,7 @@ Run the two-withdrawal scenario three ways. In cases 1 and 2, both transactions 
 
 1. Read Committed with a plain `SELECT` and a computed write: expect a lost update (the negative control).
 2. Repeatable Read with the same code: expect the second transaction to fail with a serialization error, and the final balance to be correct.
-3. Read Committed with `SELECT ... FOR UPDATE`: T1 locks A; T2's `FOR UPDATE` is expected to block until T1 commits, then see ₹20 and be rejected for insufficient funds. Assert that T2 did not return before T1 committed.
+3. Read Committed with `SELECT ... FOR UPDATE`: T1 locks A and withdraws ₹80; T2 runs `FOR UPDATE` on A. Before letting T1 commit, confirm T2 is actually waiting on T1's lock: poll `pg_blocking_pids(<T2 pid>)` until it includes T1's pid (approach detailed in topic 14). Then commit T1, and verify T2 sees ₹20 and is rejected for insufficient funds.
 
 Full concurrency-test details are in topic 14.
 
