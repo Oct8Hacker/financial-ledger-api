@@ -3,7 +3,7 @@ title: "SQLite vs PostgreSQL for a ledger"
 type: research
 author: coDEmaVEriCK06
 created: "2026-11-06"
-updated: "2026-11-06"
+updated: "2026-11-07"
 tags: [stage-1, research, database, sqlite, postgresql, stack]
 requirements: [FR-3, FR-4, TQ-5, TQ-6, SE-6]
 sources:
@@ -18,6 +18,7 @@ sources:
   - https://www.postgresql.org/docs/current/sql-createtable.html
   - https://www.postgresql.org/docs/current/sql-createtrigger.html
   - https://www.postgresql.org/docs/current/ddl-priv.html
+  - https://www.postgresql.org/docs/current/sql-truncate.html
   - https://www.postgresql.org/docs/current/manage-ag-templatedbs.html
   - https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers
 status: draft
@@ -49,7 +50,7 @@ Research note for topic 9 (feeds the stack ADR; FR-3, FR-4, TQ-5). Part of [[sta
 | Permissions | None: no `GRANT` or `REVOKE` | `GRANT`/`REVOKE` per role |
 
 What this means for us:
-- **FR-4 (append-only ledger):** SQLite can only use triggers, which anyone with schema access can drop. PostgreSQL can also `REVOKE UPDATE` and `DELETE` from the app's role, a stronger guarantee as long as that role does not own the tables, since an owner can re-grant its own privileges (see [[immutable-ledger-reversals]]).
+- **FR-4 (append-only ledger):** SQLite can only use triggers, which anyone with schema access can drop. PostgreSQL can also `REVOKE UPDATE, DELETE, TRUNCATE` from the app's role (`TRUNCATE` is a separate privilege and does not fire `ON DELETE` triggers), a stronger guarantee as long as that role does not own the tables, since an owner can re-grant its own privileges (see [[immutable-ledger-reversals]]).
 - **Money as integers (TQ-6):** PostgreSQL's strict types reject text in a balance column by default; in SQLite we would need `STRICT` tables (see [[representing-money]]).
 - **Debits = credits:** neither database's `CHECK` can see other rows. Only PostgreSQL offers a deferred constraint trigger (constraint triggers must be AFTER ... FOR EACH ROW) that could check the rule at the end of the transaction (see [[acid-transactions]]).
 
@@ -59,7 +60,7 @@ What this means for us:
 - **SQLite, in CI:** each test creates a fresh temporary database file. No extra services.
 - **PostgreSQL, locally:** every member runs a PostgreSQL server, usually in Docker. Our proposal: a shared `docker-compose.yml` in the repository, pinned to one major version.
 - **PostgreSQL, in CI:** GitHub Actions starts PostgreSQL as a **service container** next to the test job, with a health check (`pg_isready`) so tests wait until it is ready. The service container runs on the CI runner itself (the runner is the Docker host), so CI needs no external services.
-- **Fresh, isolated database per run (TQ-5):** PostgreSQL can copy a prepared database with `CREATE DATABASE ... TEMPLATE ...` (no other session may be connected to the template while it is copied, so CI clones it once per job, not in parallel). Our proposal: build the schema once into a template and clone it for each test run.
+- **Fresh, isolated database per run (TQ-5):** each CI job gets its own fresh PostgreSQL service container, so applying the schema at the start of the job gives the tests an isolated database. Option: build the schema once into a template and copy it with `CREATE DATABASE ... TEMPLATE ...`; the restriction is that no other session may be connected to the template while it is being copied.
 - **Trap for concurrency tests:** wrapping each test in a transaction and rolling it back does not work for them, because concurrency tests use several connections, and each connection only sees committed data. Those tests need a real fresh database, or the tables cleared between tests.
 
 ### 4. Recommendation
@@ -105,6 +106,7 @@ Fallback: all database access goes through one storage interface (SE-6), so the 
 - PostgreSQL: CREATE TABLE. https://www.postgresql.org/docs/current/sql-createtable.html
 - PostgreSQL: CREATE TRIGGER. https://www.postgresql.org/docs/current/sql-createtrigger.html
 - PostgreSQL: Privileges. https://www.postgresql.org/docs/current/ddl-priv.html
+- PostgreSQL: TRUNCATE. https://www.postgresql.org/docs/current/sql-truncate.html
 - PostgreSQL: Template Databases. https://www.postgresql.org/docs/current/manage-ag-templatedbs.html
 - GitHub Docs: Creating PostgreSQL service containers. https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers
 
