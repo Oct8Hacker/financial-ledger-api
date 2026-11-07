@@ -110,4 +110,4 @@ status: draft
 - Requirements: [[financial-ledger-project-requirements]] (FR-4 tamper evidence, FR-5 reconciliation)
 - Related: [[immutable-ledger-reversals]] (prevention layer), [[idempotency-keys]] (deterministic hashing), [[double-entry-bookkeeping]]
 - Related: [[database-locking]] (chain-head coordination)
-- Planned: `acid-transactions`
+- Related: [[acid-transactions]] (atomic chain-head update)
