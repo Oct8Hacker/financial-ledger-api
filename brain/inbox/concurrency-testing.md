@@ -62,7 +62,7 @@ Assert exact outcomes, not just "no error":
   - no completed idempotency record or stored success response exists;
   - reconciliation still reports `ok`.
 - **Then retry with the same idempotency key:** a retry with the same key is allowed and succeeds (topic 10's key-reservation design must allow this), because the failed attempt left no completed key behind.
-- **Database-side variant:** make a write after A's balance update violate a constraint. The error puts the transaction in an aborted state, from which it can only be rolled back, completely or to a savepoint (PostgreSQL, Transactions; topic 6), and the same assertions must hold.
+- **Database-side variant:** make a write after A's balance update violate a constraint. The error puts the transaction in an aborted state, from which it can only be rolled back, completely or to a savepoint (PostgreSQL, Transactions; see [[acid-transactions]]), and the same assertions must hold.
 
 ### 4. How to keep these tests reliable
 
@@ -111,11 +111,11 @@ Assert exact outcomes, not just "no error":
 - PostgreSQL: Client Connection Defaults, §19.11.1 Statement Behavior (lock_timeout, statement_timeout). https://www.postgresql.org/docs/current/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-STATEMENT
 - PostgreSQL: Transaction Isolation, §13.2.1 Read Committed Isolation Level. https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED
 - PostgreSQL: Template Databases, §22.3 (template clone, topic 9). https://www.postgresql.org/docs/current/manage-ag-templatedbs.html
-- PostgreSQL: Transactions, §3.4 (aborted state after an error, topic 6). https://www.postgresql.org/docs/current/tutorial-transactions.html
+- PostgreSQL: Transactions, §3.4 (aborted state after an error; see [[acid-transactions]]). https://www.postgresql.org/docs/current/tutorial-transactions.html
 - pytest: Fixtures. https://docs.pytest.org/en/stable/how-to/fixtures.html
 - pytest: monkeypatch. https://docs.pytest.org/en/stable/how-to/monkeypatch.html
 - Martin Fowler: Eradicating Non-Determinism in Tests. https://martinfowler.com/articles/nonDeterminism.html
 
 ## Links
 
-- Related: [[stage-1-requirements]], [[database-locking]], [[idempotency-keys]], [[double-entry-bookkeeping]]
+- Related: [[stage-1-requirements]], [[database-locking]], [[idempotency-keys]], [[double-entry-bookkeeping]], [[acid-transactions]]
