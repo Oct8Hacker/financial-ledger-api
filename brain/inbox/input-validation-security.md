@@ -3,9 +3,9 @@ title: Input Validation and API Security
 type: research
 author: Oct8Hacker
 created: 2026-11-04
-updated: 2026-11-04
+updated: 2026-11-07
 tags: [security, input-validation, authentication, rate-limiting, owasp, api-design]
-requirements: [FR-1, FR-4, TQ-4, TQ-6, SE-7]
+requirements: [FR-1, FR-3, FR-4, TQ-4, TQ-6, SE-7]
 sources:
   - https://owasp.org/API-Security/editions/2023/en/0x11-t10/
   - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
@@ -112,40 +112,45 @@ The ten most common API security risks (OWASP), with the ones most relevant to a
 
 | Field | Syntax | Semantics |
 |---|---|---|
-| `amount` | JSON integer (minor units, TQ-6); reject floats like `10.5` and strings | `> 0` and `<=` a published maximum; never negative (PDF security testing) |
+| `amount` | *If we choose integer input:* JSON integer in minor units; reject floats like `10.5` and strings. *If we choose decimal strings:* a validated decimal string with at most the currency's minor-unit digits. Topic 2 leaves this open ([[representing-money]]); exact internal arithmetic is required either way (TQ-6) | `> 0` and `<=` a published maximum; never negative (PDF security testing) |
 | `currency` | Exactly 3 uppercase letters | Exact member of our supported-currency list; must match both wallets (FR-1, see [[representing-money]]) |
 | Wallet / transfer IDs | Our ID format, whole-value match | Must exist (else 404) |
-| `reference_id` | Length limit, fixed character set | Unique per caller ([[idempotency-keys]], Decision 4) |
+| `reference_id` | Length limit, fixed character set | Unique ([[idempotency-keys]], Decision 4). v1 has no caller identity, so "per caller" really means globally unique; see Open questions |
 | `Idempotency-Key` header | Published key format, checked **before** any lookup | See [[idempotency-keys]] |
 | Whole body | `Content-Type: application/json` (else 415); size limit (else 413) | No unknown fields; all required fields present |
 
 - **Syntax errors vs semantic errors:** malformed JSON or a wrong type → **400**; well-formed but invalid (negative amount, currency mismatch) → **422**. Both use RFC 9457 problem details listing the bad fields. This matches the draft mapping in `rest-api-design` (PR #10).
-- **Mass assignment and FR-4:** each endpoint gets its own request DTO with only the fields a client may send. Clients can never set `balance`, entry IDs, `status`, `created_at` or ledger hashes. Balances only change through ledger entries, and ledger rows only change through reversals ([[immutable-ledger-reversals]]). Unknown fields are rejected, not silently ignored.
+- **Mass assignment and FR-4:** each endpoint gets its own request DTO with only the fields a client may send. Clients can never set `balance`, entry IDs, `status`, `created_at` or ledger hashes. Balances only change by **appending** ledger entries. Posted rows never change at all: a correction is a new, linked reversal transaction ([[immutable-ledger-reversals]], FR-4). Unknown fields are rejected, not silently ignored.
 - **Parameterized queries everywhere**, including the idempotency-key lookup. Validation alone doesn't prevent SQL injection.
-- **Authentication in v1:** a single admin API key in a request **header**, never in the URL, compared in constant time (our addition, not from these sources) and never logged. Missing or wrong key → **401**. Keys live in environment variables, never in the repo (AGENTS.md rule 3).
-- **Authorization (API1, API5):** with one admin key, every caller is the admin, so v1 has no per-user ownership checks. If v2 adds user accounts, every endpoint that takes a wallet ID must check that the caller owns it (or return 404 to hide it). JWTs would then need the OWASP rules above.
+- **Authentication in v1:** per the v1 draft, a single admin API key protects **only the admin operations: reversal, reconciliation and verify**. Ordinary operations (create wallet, deposit, transfer, read) need no key in v1; per-user login is v2. The admin key goes in a request **header**, never in the URL, is compared in constant time (our addition, not from these sources) and is never logged. It lives in an environment variable, never in the repo (AGENTS.md rule 3).
+- **Authorization (API1, API5):** ordinary callers must **never** reach the admin operations (API5). A missing or wrong admin key on any of them → **401**, and nothing changes: a rejected reversal posts **no ledger entries**. v1 has no per-user ownership checks because it has no users that log in. When v2 adds per-user auth, every endpoint that takes a wallet ID must check that the caller owns it (or return 404 to hide it), and JWTs would need the OWASP rules above.
+- **v1 has no caller identity.** Ordinary requests carry no key, and the admin key is shared, so neither can tell one customer from another. Anything described as "per caller" (the `reference_id` and `Idempotency-Key` scope) is effectively **global** in v1. How a caller is identified is an open decision (see Open questions).
 - **Allowed methods:** only the methods in our endpoint table; everything else **405**, especially `PUT`/`DELETE` on transfers and ledger entries (FR-4).
-- **Workflow state (out-of-order execution):** a transfer moves through explicit states (e.g. `posted` → `reversed`). Only a posted transfer can be reversed, and only once. The server enforces this, not the client.
+- **Workflow rules (out-of-order execution):** a reversal **appends** a separate transaction linked to the original; the original's rows are never updated (FR-4). The API reports a transfer as "reversed" by **following that link**, not by changing a stored status. Only an existing, unreversed transfer can be reversed, and a repeated reversal request must **never create a second reversal**. The server enforces this, not the client.
 - **Errors and logs:** generic problem-details messages, no stack traces or SQL. Log validation and authentication failures with metadata only: no API keys, no full bodies.
 - **Response headers:** `Cache-Control: no-store` on balance and ledger responses (matches "don't cache financial data" in `rest-api-design`), `Content-Type: application/json` or `application/problem+json`, `X-Content-Type-Options: nosniff`. CORS off unless the demo client needs it.
-- **Rate limiting (API4, API6):** a **request rate limiter per API key** (token bucket) returning **429** with problem details. A concurrent-request limit on `POST /transfers` would also cap pile-ups on the busiest wallet (FR-3). The fleet and worker load shedders are beyond v1's scale.
+- **Rate limiting is a v2 proposal** (the v1 draft defers it to v2). When added: a request rate limiter per caller (token bucket) returning **429** with problem details. It only works once callers have their own credentials: a per-key limit on a shared key counts everyone together, and v1's ordinary callers have no key at all.
+- **Throttling is not balance safety.** A limit on `POST /transfers` doesn't stop two transfers from overdrawing one wallet. Balance safety comes from the database transaction and locking (FR-3, [[database-locking]]), and is tested directly (race test below).
 - **Inventory (API9, SE-7):** every endpoint and version is in the OpenAPI document; no undocumented debug endpoints.
 - **TQ-4 negative tests**, one per rule:
-  - `amount` of `-100`, `0`, `10.5`, `"100"` and above the maximum
+  - `amount` of `-100`, `0` and above the maximum
+  - *If we choose integer input:* `10.5` and the string `"100"` are rejected. *If we choose decimal strings:* too many decimal places for the currency is rejected
   - Unknown currency; currency mismatch between wallets
   - Malformed wallet ID; unknown wallet ID (404)
   - Extra field such as `"balance": 999999` is rejected
   - Body over the size limit (413); wrong content type (415); wrong method (405)
-  - Missing or wrong API key (401)
-  - Too many requests (429)
-  - Reversing a transfer twice, or reversing an unknown transfer
+  - **Each admin operation** (reversal, reconciliation, verify) with a missing key and with a wrong key → 401. For the rejected reversal, also assert that **no ledger entries were posted**
+  - Reversing an unknown transfer; requesting the same reversal twice creates **only one** reversal
+  - **Race test (TQ-4, FR-3):** two distinct ₹80 debits hit a ₹100 wallet at the same time. Exactly one succeeds, the final balance is ₹20, and the rejected transfer posts no entries
+  - *Future (v2, with rate limiting):* too many requests → 429
 
 ## Open questions
 
-- **Is an API key enough for a money-moving API?** OWASP says not to rely *exclusively* on API keys for high-value resources, but our draft v1 uses an admin API key only. Do we accept that for a coursework v1 (documented as a known limitation), or add something more (e.g. JWT, or mutual TLS as OWASP suggests for highly privileged services)?
-- **Should the rate limiter fail open?** Stripe says yes, because the limiter protects availability, not correctness. That seems right for us too, since balances are protected by the database, not the limiter. Needs team confirmation.
+- **Is an API key enough for a money-moving API?** OWASP says not to rely *exclusively* on API keys for high-value resources, but our draft v1 protects reversal, reconciliation and verify with one shared admin key, and ordinary operations with none. Do we accept that for a coursework v1 (documented as a known limitation), or add something more (e.g. JWT, or mutual TLS as OWASP suggests for highly privileged services)?
+- **How is a caller identified in v1?** Ordinary endpoints have no key and the admin key is shared, so "unique per caller" (for `reference_id` and `Idempotency-Key`) can only mean globally unique. Do we accept global uniqueness for v1, or add a lightweight client ID? Team decision (raised by OmAghera on #14).
+- **Integer minor units or decimal strings in JSON?** Open in topic 2 ([[representing-money]]). The validation rules and tests above cover both.
+- **Should the v2 rate limiter fail open?** Stripe says yes, because the limiter protects availability, not correctness. That seems right for us too, since balances are protected by the database, not the limiter.
 - **Maximum transfer amount:** what limit do we publish, and is it per currency?
-- **Do we need rate limiting in v1 at all?** Stripe says start with a request rate limiter, but our v1 is a single admin client. It may only be worth it once there are multiple clients.
 - **Missing source for ISO 4217:** this note relies on [[representing-money]] for currency codes and minor units rather than the ISO list itself.
 - The Stripe post is from **2017** and describes Stripe's production scale (Redis cluster, fleets of workers). The ideas apply; the infrastructure is far beyond what we need.
 

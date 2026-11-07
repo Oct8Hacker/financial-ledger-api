@@ -34,3 +34,4 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Mass Assignment Cheat Sheet" (OWASP) to existing note | [[input-validation-security]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "REST Security Cheat Sheet" (OWASP) to existing note: API keys, JWT, methods, content types, headers | [[input-validation-security]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Scaling your API with rate limiters" (Paul Tarjan, Stripe Blog) to existing note | [[input-validation-security]]
+- 2026-11-07 | review-fix | Oct8Hacker (+ Claude) | Addressed OmAghera review on #14: admin key scope and caller identity, rate limiting moved to v2 with ₹80 race test, reversals as linked appends, integer-vs-decimal amount tests | [[input-validation-security]]
