@@ -3,7 +3,7 @@ title: "Writing a Software Requirements Specification"
 type: research
 author: Taneesh-Bhojawala
 created: "2026-11-04"
-updated: "2026-11-05"
+updated: "2026-11-07"
 tags: [srs, requirements-engineering, testability, traceability]
 requirements: [SE-1, SE-3, SE-5, SE-7, SB-5, FR-1, FR-2, FR-3, FR-4, FR-5, TQ-2, TQ-4]
 sources:
@@ -13,6 +13,7 @@ sources:
   - https://www.jamasoftware.com/requirements-management-guide/writing-requirements/system-requirements-specification/
   - https://people.eecs.ku.edu/~hossein/Teaching/Stds/0830.pdf
   - https://nirmt.com/storage/uploads/E-BOOK_BE-INDUSTRIAL-AND-SAFETY/29148-2011%20-%20ISOIECIEEE%20International%20Standard%20-%20Systems%20and%20software%20engineering%20--%20Life%20cycle%20processes%20--Requirements.pdf
+  - https://www.iso.org/standard/45171.html
 status: draft
 ---
 
@@ -29,6 +30,8 @@ status: draft
 - **Write one obligation per statement.** Keep the wording concise, define shared terms, and use a consistent verb for mandatory behavior. Give each requirement a stable, unique ID so its source and verification can be found.
 - **Decide how to verify it.** State the observable result precisely enough to tell whether it was achieved. For measurable qualities, name the measure and threshold. Choose a verification method that fits the requirement, such as a test, inspection, or demonstration.
 - **Keep rationale alongside the requirement.** Explain why the requirement exists separately from the obligation. Review requirements as the project changes and organize related requirements by feature or workflow so readers can find them.
+
+Source for the requirement patterns and writing guidance. [Functional Requirements Examples and Templates](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/functional-requirements-examples-and-templates/)
 
 ### Jama Software — Functional vs. Non-Functional Requirements
 
@@ -92,7 +95,7 @@ This section summarizes the supplied full 2011 edition. ISO identifies it as rep
 - **Manage change (§6.5).** Assess impacts, review and approve changes, retain history, and maintain traceability.
 - **Organize the SRS (§8.4.2, §9.5).** Figure 8 provides an example; content includes context, interfaces, functions, qualities, data, constraints, verification, and supporting information.
 
-Section references above belong to the 2011 edition. Figure 8 is on printed page 45 (PDF page 54), and §9.5 starts on printed page 54 (PDF page 63). [Supplied ISO/IEC/IEEE 29148:2011 PDF](https://nirmt.com/storage/uploads/E-BOOK_BE-INDUSTRIAL-AND-SAFETY/29148-2011%20-%20ISOIECIEEE%20International%20Standard%20-%20Systems%20and%20software%20engineering%20--%20Life%20cycle%20processes%20--Requirements.pdf)
+Section references above belong to the 2011 edition. Figure 8 is on printed page 45 (PDF page 54), and §9.5 starts on printed page 54 (PDF page 63). [2011 PDF consulted](https://nirmt.com/storage/uploads/E-BOOK_BE-INDUSTRIAL-AND-SAFETY/29148-2011%20-%20ISOIECIEEE%20International%20Standard%20-%20Systems%20and%20software%20engineering%20--%20Life%20cycle%20processes%20--Requirements.pdf) · [Official ISO catalogue](https://www.iso.org/standard/45171.html)
 
 ## How it applies to our project
 
@@ -142,15 +145,15 @@ For a performance example, keep separate statements for accepting a valid transf
 
 ### Keep the verification links useful after a change
 
-For an illustrative FR-3 test, a sender starts with 10,000 paise and two concurrent requests each attempt to transfer 8,000 paise to different recipients. Use distinct idempotency keys so the requests represent separate transfers. Proposed acceptance criteria require one successful transfer, one insufficient-funds rejection, a final sender balance of 2,000 paise, and exactly one balanced debit/credit pair. The successful recipient gains 8,000 paise and the rejected request's recipient keeps its starting balance. Either request may succeed. This assumes the team confirms rejection when funds are insufficient.
+In the planned FR-3 test example `TC-FR-3-01`, a sender starts with 10,000 paise and two concurrent requests each attempt to transfer 8,000 paise to different recipients. Use distinct idempotency keys so the requests represent separate transfers. Proposed acceptance criteria require one successful transfer, one insufficient-funds rejection, a final sender balance of 2,000 paise, and exactly one balanced debit/credit pair. The successful recipient gains 8,000 paise and the rejected request's recipient keeps its starting balance. Either request may succeed. This assumes the team confirms rejection when funds are insufficient.
 
-If a later decision introduces an overdraft facility, review this test, the insufficient-funds response contract, and the linked concurrency design together. A stable requirement ID helps locate them, but the team still needs to update and review the affected artifacts. A matrix entry should identify the evidence and its current status, including planned tests that have not run yet.
+If a later decision introduces an overdraft facility, review this test, the insufficient-funds response contract, and the linked concurrency design together. A stable requirement ID helps locate them, but the team still needs to update and review the affected artifacts. The [[requirements-traceability-matrix]] note shows how to record the scenario and its evidence status.
 
 ### Connect the documents and track open decisions
 
 - **SRS, ADR, and API specification.** The SRS states the required outcome for FR-3, such as preserving correct balances when transfers overlap. An ADR records the reasoning behind the chosen concurrency strategy. The API specification details the request and response contract. Cross-reference the relevant requirement ID where a document elaborates on it.
-- **TBDs.** For FR-2, state the confirmed obligation to handle repeated requests safely. Keep the key expiry visible as an open decision until agreed. Work that depends on a specific retention window needs that decision before it can be finalized. [[idempotency-keys]]
-- **Traceability.** SE-5 calls for a chain from requirement to issue, PR, test, skill, and brain note. A proposed ID such as `TC-FR-3-01` can identify a planned concurrent-transfer test. Mark it as planned until the test exists, and link its implementation when available. Related ADRs or API operations can be cross-referenced to help assess the impact of changes.
+- **FR-2 and retention.** State the requirement to prevent a second charge when a request is retried. The [[idempotency-keys]] note proposes a 24-hour key lifetime and a permanent `reference_id`. Record the agreed retention policy after the team settles it in the ADR.
+- **Traceability.** SE-5 calls for a chain from requirement to issue, PR, test, skill, and brain note. Related ADRs or API operations can be cross-referenced to help assess the impact of changes.
 
 ### Review the ledger SRS as a whole
 
@@ -163,16 +166,16 @@ The following are proposed checks for reviewing our Stage 1 SRS under SE-1 and S
 | Feasibility | Someone proposes a latency threshold for transfers under load | Establish a representative environment and collect evidence before agreeing the target |
 | Necessity | Someone suggests adding email notifications for every transfer | Ask which user need or approved scope decision supports this addition before treating it as required |
 | Consistency | One statement rejects cross-currency transfers while another describes automatic conversion | Record the conflict, establish the intended scope with the team, and align the affected contract and tests |
-| Modifiability | The idempotency lifetime is repeated in several requirement paragraphs | Give the agreed lifetime one authoritative statement and refer to it elsewhere |
+| Modifiability | The same transfer amount format is defined in several requirement paragraphs | Define the agreed format once and refer to it elsewhere |
 | Traceability | A planned test names FR-3 but has no implementation link | Keep its status as planned and add the real test path and results when available |
 
 FR-1 through FR-5 are assignment obligations. Prioritization can help order the work and distinguish optional extensions, but changing required scope needs agreement from the course stakeholders. High/Medium/Low is one possible team convention.
 
 For an unresolved detail such as key scope, record what needs a decision, who will resolve it, and which work depends on it. An unknown source should prompt investigation with the person proposing the requirement. Removing an untraced statement immediately could discard a real need that has not yet been documented.
 
-Keep the SRS, ADRs, and API contract aligned on shared behavior. For example, an API contract that permits a duplicate debit would conflict with FR-2 even if its request schema were valid. A return code such as HTTP 422 for insufficient funds is a proposal until the team agrees the response contract. A verifiable requirement can be checked by the method appropriate to it, including inspection or demonstration.
+Keep the SRS, ADRs, and API contract aligned on shared behavior. For example, an API contract that permits a duplicate debit would conflict with FR-2 even if its request schema were valid. A verifiable requirement can be checked by the method appropriate to it, including inspection or demonstration.
 
-For review, a teammate can walk through a transfer as an API caller, another can inspect the accounting invariant, and another can derive the test setup. Capture the resulting corrections in the requirement and its links. Keep `TC-FR-3-01` visibly marked as a proposed test identifier until an actual test uses it. The ID supports navigation through maintained links, and the team must check those links when a decision changes.
+For review, a teammate can walk through a transfer as an API caller, another can inspect the accounting invariant, and another can derive the test setup. Capture the resulting corrections in the requirement and its links.
 
 ### Outline our software SRS
 
@@ -217,8 +220,6 @@ For the logical database requirements, express the data obligations before choos
 
 For the numeric input contract, decide how to handle malformed amounts, excessive values, and unsupported precision as well as ordinary valid amounts. Capture expected responses and ledger state so reviewers can identify a missing negative test under TQ-4. These questions supplement the insufficient-funds example above.
 
-For an open key-lifetime decision, add an owner, a target decision date, and the work it blocks to the TBD record. This gives the team a concrete follow-up when preparing the SRS instead of leaving an unexplained placeholder.
-
 ### Apply the ISO guidance to a ledger requirement record
 
 **Draft suggestion for later SRS work.** The following shows what the team could record alongside FR-3. It is an example to revisit when preparing the SRS.
@@ -244,8 +245,8 @@ The course additionally requires SK content under SE-1 and its specific traceabi
 
 ## Open questions
 
-- What exact API error and status should represent insufficient funds? Should the rejected attempt have a separate audit record?
-- What idempotency-key lifetime and measurable performance targets will the team agree on?
+- Which API error and status should represent insufficient funds? See the options in [[rest-api-design#Open questions|REST API design]]. Should the rejected attempt have a separate audit record?
+- What measurable performance targets will the team agree on?
 - The article generalizes about FR/NFR rework costs and when their tests run. Actual cost and timing depend on the requirement. What early evidence can our team collect for each quality target?
 - The SRS article describes all NFRs as quantifiable and connects acceptance to executable tests. Required compatibility or documentation constraints can also be verified by inspection. Which method and objective criteria fit each proposed ledger requirement?
 
@@ -257,7 +258,7 @@ The course additionally requires SK content under SE-1 and its specific traceabi
 - Mario Maldari, Jama Software, accessed 2026-11-05. [How to Write a System Requirements Specification](https://www.jamasoftware.com/requirements-management-guide/writing-requirements/system-requirements-specification/)
 - IEEE, accessed 2026-11-05. [IEEE Std 830-1998, Recommended Practice for Software Requirements Specifications](https://people.eecs.ku.edu/~hossein/Teaching/Stds/0830.pdf), §§4–5 and Annex A. This accessible university-hosted copy was used because the supplied Alaska university link timed out.
 - IEEE publication metadata, checked 2026-11-05. [IEEE 830-1998 status](https://standards.ieee.org/ieee/830/1222/)
-- ISO/IEC/IEEE, accessed 2026-11-05. [29148:2011, Requirements Engineering](https://nirmt.com/storage/uploads/E-BOOK_BE-INDUSTRIAL-AND-SAFETY/29148-2011%20-%20ISOIECIEEE%20International%20Standard%20-%20Systems%20and%20software%20engineering%20--%20Life%20cycle%20processes%20--Requirements.pdf), §§5.2, 6.4–6.5, 8.4 and 9.5. Read from a direct download of the supplied full PDF.
+- ISO/IEC/IEEE 29148:2011, Requirements engineering, §§5.2, 6.4–6.5, 8.4 and 9.5. Summary based on the [PDF consulted on 2026-11-05](https://nirmt.com/storage/uploads/E-BOOK_BE-INDUSTRIAL-AND-SAFETY/29148-2011%20-%20ISOIECIEEE%20International%20Standard%20-%20Systems%20and%20software%20engineering%20--%20Life%20cycle%20processes%20--Requirements.pdf). [Official ISO catalogue entry for the 2011 edition](https://www.iso.org/standard/45171.html)
 - Edition cross-check, accessed 2026-11-05. [29148:2018 preview](https://cdn.standards.iteh.ai/samples/iso/iso-iec-ieee-29148-2018/83bc3eab969b40498921274f8cfb609d/iso-iec-ieee-29148-2018.pdf), table of contents only, and [ISO edition status](https://www.iso.org/standard/72089.html).
 
 ## Links
