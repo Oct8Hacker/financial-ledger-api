@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-02
+updated: 2026-11-03
 tags: [log]
 requirements: []
 sources: []
@@ -29,6 +29,9 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Addressed PR #7 feedback on currency exponents, ledger separation, SQLite storage and draft FR-1 rules | [[representing-money]]
 - 2026-11-03 | brain-ingest | OmAghera (+ Codex) | Ingested "Correcting Transfers" | [[immutable-ledger-reversals]]
 - 2026-11-03 | review-fix | OmAghera (+ Codex) | Documented and sourced database enforcement options for FR-4 in PR #9 | [[immutable-ledger-reversals]]
+- 2026-11-03 | brain-ingest | coDEmaVEriCK06 (+ Claude) | Ingested topic 8 answers "Database locking & concurrency control" (SQLite, PostgreSQL and Python sqlite3 docs): BEGIN IMMEDIATE + WAL + busy_timeout, SELECT ... FOR UPDATE, pessimistic locking, deadlocks and retries | [[database-locking]]
+- 2026-11-03 | update | coDEmaVEriCK06 (+ Claude) | Reframed topic 8 note around PostgreSQL (team decision): FOR UPDATE in ascending ID order as v1 design, Read Committed re-check (transaction-iso docs), 40P01 retry, opposite-direction deadlock test; SQLite moved to considered alternative | [[database-locking]]
+- 2026-11-04 | review-fix | coDEmaVEriCK06 (+ Claude) | Applied PR #12 review (Taneesh-Bhojawala): split server vs client retries, same-transaction idempotency record, narrowed lock-order claim, exact-balance and entry-pair test assertions, forced-race negative control, BEGIN IMMEDIATE journal modes, Python autocommit commit()/rollback() no-op (Python sqlite3 docs) | [[database-locking]], [[idempotency-keys]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Ingested "OWASP Top 10 API Security Risks – 2023" | [[input-validation-security]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Input Validation Cheat Sheet" (OWASP) to existing note | [[input-validation-security]]
 - 2026-11-04 | brain-ingest | Oct8Hacker (+ Claude) | Added "Mass Assignment Cheat Sheet" (OWASP) to existing note | [[input-validation-security]]
