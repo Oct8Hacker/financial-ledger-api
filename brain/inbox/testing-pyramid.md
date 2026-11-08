@@ -3,7 +3,7 @@ title: "Testing Pyramid"
 type: research
 author: Taneesh-Bhojawala
 created: "2026-11-07"
-updated: "2026-11-07"
+updated: "2026-11-08"
 tags: [testing, test-pyramid, unit-testing, integration-testing, end-to-end-testing]
 requirements: [FR-1, FR-2, FR-3, FR-4, FR-5, SE-7, TQ-1, TQ-2, TQ-3, TQ-4, TQ-5, TQ-6, TQ-8]
 sources:
@@ -19,6 +19,8 @@ status: draft
 
 ## Key points
 
+### Martin Fowler — Test Pyramid
+
 - **Balance the suite.** Focused tests give quick feedback. Broader tests exercise behavior that depends on components working together.
 - **Slow and fragile UI workflows.** Driving whole workflows through a graphical interface can lengthen builds. Interface changes can break recorded interactions, creating work to record them again.
 - **Tooling costs and unreliable failures.** Fowler's record-and-playback examples involved licensing, machine restrictions and difficulty running without a visible window in CI. Broader workflows can still fail intermittently with better tools.
@@ -28,8 +30,6 @@ status: draft
 - **Reproduce failures at a useful boundary.** Fowler recommends focused regression tests for bugs found by broad tests. Keep any interaction the defect depends on.
 
 ### Ham Vocke — The Practical Test Pyramid
-
-**Reading progress.** Practical article complete. The notes cover the shared sample, test levels and suite design guidance.
 
 #### Shared sample application
 
@@ -110,44 +110,15 @@ The real weather client sends an HTTP request to a local WireMock server. Test c
 
 #### Part 3 — Contract tests
 
-##### What the two sides agree on
+A consumer records the requests and responses it relies on, and the provider verifies those expectations against its implementation. Vocke uses Pact to demonstrate this. A local HTTP stub such as WireMock can check a client's request formatting and response parsing. Provider verification checks whether the recorded interaction also holds against the real provider.
 
-A **provider** exposes an interface and a **consumer** relies on it. Their contract describes expected interactions across REST, RPC or messaging. In consumer-driven contract testing, the consumer records a starting state, a request and the expected response. The provider runs those expectations against its implementation.
+#### Part 4 — Interface tests
 
-##### How the sample uses Pact
-
-| Side | Worked example |
-|---|---|
-| Weather consumer | The real weather client calls a Pact stub. The test describes the expected GET and JSON reply, checks that the client reads `Rain`, and produces a shareable JSON contract file. |
-| Weather provider | Vocke sketches a hypothetical verification. The provider loads the file, prepares the named forecast state and checks its interface against the recorded interaction. |
-| Greeting API provider | The sample loads a separate consumer's contract. It sets up person data with a stubbed repository, then uses MockMvc to exercise the greeting controller against the expected response. |
-
-Teams can share the contract file through version control or an artifact store and run provider verification in CI. This catches drift for the recorded interactions. Vocke uses both WireMock and Pact in the sample to demonstrate the patterns. For overlapping client checks, the choice depends on whether the provider can verify the shared contract.
-
-#### Part 4 — UI tests
-
-Vocke uses *interface* broadly. A browser UI, REST API or command line can be the entry point. Interface tests exercise what happens when a caller provides input, including the resulting action, output and state change.
-
-**Scope and entry point are separate.** A focused browser-component test can run with a backend stub. A browser-driven end-to-end test follows an interaction through the integrated application. Both use an interface, and the components they exercise determine the scope.
-
-For web interfaces, behavioral tests check interactions and resulting state. Visual regression checks compare browser screenshots with a baseline to find layout or appearance changes. Exploratory and usability testing help evaluate whether people can use the interface effectively and how it feels to them.
+An interface test sends input through a caller-facing boundary and checks the observable response or state change. A REST request can exercise routing and validation in isolation or drive a full workflow, depending on which components run. Browser interaction and screenshot comparisons address behavioral and visual checks for graphical interfaces.
 
 #### Part 5 — End-to-end tests
 
-##### Scope, cost and coverage
-
-An end-to-end test drives a running application through a public interface and exercises the integrated components involved in the chosen workflow. It can catch wiring and interaction failures across that path. Broader setup, runtime and maintenance make these tests costlier. Browser timing, rendering and pop-ups can cause intermittent failures. Workflows spanning several services also need clear ownership.
-
-Vocke favors a small set of high-value workflows at this level, with detailed cases covered by focused tests. A direct HTTP entry point is practical for an API and avoids browser setup.
-
-##### Browser and REST examples in the sample application
-
-| Example | Setup and action | Assertion |
-|---|---|---|
-| Browser end-to-end | Start the application on a random port. Selenium drives Chrome to `/hello`. The browser and its driver are part of the test environment. | The visible page body contains the fixed greeting. |
-| REST API end-to-end | Start the application, save Peter Pan through the real repository as test setup, and send `GET /hello/Pan` using REST-assured. | The HTTP response has status 200 and contains the expected surname-lookup greeting. |
-
-The REST example exercises the HTTP path through the controller and repository. Seeding the person is setup for the greeting assertion.
+Drive a running application through its public interface to check that the real components work together. In Vocke's REST example, the test seeds a person through the real repository, sends a surname lookup over HTTP, and checks the status and greeting. Keep the broad suite focused on high-value workflows and cover detailed cases at a narrower boundary when possible.
 
 #### Part 6 — Acceptance tests
 
@@ -180,7 +151,7 @@ The project brief sets the coverage we need. The pyramid helps us choose how to 
 | TQ-5 — CI environment | Run CI tests on every push against an isolated test database. |
 | TQ-6 — Money representation | Verify exact handling with integer minor units or exact decimal types. |
 
-The brief also requires validation of all API parameters and prevention of negative transfer amounts. Place each case at the scope where its behavior can be observed.
+The brief also requires validation of all API parameters and prevention of negative transfer amounts. Use the proposed cases in [[input-validation-security]] for the detailed TQ-4 list, including the competing ₹80 debits from a ₹100 wallet and missing or incorrect admin-key cases. Use [[rest-api-design]] and the agreed API contract for the request and error format.
 
 ### Required simulate-transfer workflow
 
@@ -206,17 +177,9 @@ A calculation can use plain test inputs. If a unit needs a collaborator to suppl
 
 ### Example database integration check for transfer rollback
 
-**Illustrative test design for TQ-2 and TQ-5.** The article's save-and-fetch example checks the repository boundary. Our transfer test must also exercise the application's transaction handling and inspect the state after a simulated failure. Use an isolated instance of the team's selected database engine for tests that depend on its transaction or locking behavior. Apply the application schema and prepare each test's starting data independently.
+**Illustrative test design for TQ-2 and TQ-5.** Use the rollback scenario in [[concurrency-testing]] with an isolated instance of the selected database engine. Commit the starting data, inject a controlled failure after a write and before commit, and confirm the code reached that failure point. After the application's transaction ends, read through a fresh session to check that both balances are unchanged and no partial postings remain. Observe the result before any test cleanup. A separate successful transfer checks that the same setup can commit.
 
-| Step | Proposed ledger check |
-|---|---|
-| Arrange | Commit the starting state for two wallets, record their balances and relevant ledger entries, and prepare a valid transfer. |
-| Act | Run the real transfer path with a controlled failure after a balance update has executed and before commit. Confirm that execution reached the intended failure point. |
-| Assert | Check that the operation reports failure. After the application's transaction ends, read the persisted state through a fresh session. Verify that both balances equal their starting values and that the failed transfer left no partial postings. |
-
-Use a separate successful case to verify that the same transfer setup can commit the intended balance changes and matching debit and credit. This makes the rollback case interpretable. If the test runner uses a transaction for cleanup, structure the check so that the application's transaction outcome is observable before that cleanup.
-
-If the scenario also exercises idempotency, check that the failure left no recorded success response. The expected key record depends on the agreed transaction design. [[acid-transactions]] and [[idempotency-keys]] describe the alternatives.
+If the test also checks idempotency, use the agreed key reservation design to determine the expected record after failure. See [[acid-transactions]] and [[idempotency-keys]].
 
 An external-service integration test would have a different boundary. If the ledger later calls an external provider, a local HTTP stub could verify request formatting and response parsing with controlled responses. Its scope should identify the provider behavior the fixture represents.
 
@@ -242,9 +205,11 @@ For an end-to-end scenario under TQ-3, drive a running ledger API and exercise t
 |---|---|
 | FR-1 — Wallet initialization | Exercise the agreed account and wallet creation flow for a user with distinct currency wallets. Check wallet ownership, currencies, starting state and agreement between each balance and its applicable ledger records. |
 | FR-2 — Idempotent transfer | Send a transfer, then retry with the same key and payload. Verify the agreed retry response, exactly one transfer's debit and credit, and balances that reflect a single movement. |
-| FR-3 — Concurrent transfers | Arrange and confirm overlap between distinct requests on the same wallet, using different idempotency keys. Cover competing outgoing transfers with insufficient funds for both and a case with an incoming transfer overlapping an outgoing one. Check outcomes, exact balances and postings against the allowed results for each scenario. |
-| FR-4 — Reversal and audit history | Reverse a completed transfer through the supported interface. Check the new reversal entries, the resulting balances, and preservation of the original entries. |
-| FR-5 — Reconciliation | Call the administrative reconciliation endpoint with known ledger data. Verify the result against the expected debit and credit totals and the wallet balances derived from those entries. |
+| FR-3 — Concurrent transfers | Drive overlapping requests through the API and verify outcomes, balances and postings using the cases in [[concurrency-testing]]. See [[database-locking]] for the locking behavior those cases exercise. |
+| FR-4 — Reversal and tamper evidence | Reverse a completed transfer and check the new entries, resulting balances and preservation of the original entries. For the proposed hash-chain design, use the verification cases below and the full list in [[ledger-hash-chain]]. |
+| FR-5 — Reconciliation | Use the cases in [[reconciliation]] to check that the administrative endpoint compares debit and credit totals and compares wallet balances with their ledger-derived values. |
+
+For FR-4 verification, use disposable test data. A changed row should fail verification at that row. A deleted middle row should first fail at the following row. For the proposed external checkpoint, removing its anchored row or changing its hash should fail the checkpoint comparison. Concurrent transfers should extend a single chain without a fork. The [[ledger-hash-chain]] note also documents the expected limit for deletion after the latest checkpoint.
 
 A workflow can cover multiple requirements when its assertions supply evidence for each. Record which behavior each check establishes so the team can keep broad tests focused while retaining all required coverage. Choose test fixtures that keep balances, amounts and ledger entries independently checkable.
 
