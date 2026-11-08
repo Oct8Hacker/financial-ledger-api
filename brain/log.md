@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-07
+updated: 2026-11-08
 tags: [log]
 requirements: []
 sources: []
@@ -91,3 +91,6 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-07 | refine | coDEmaVEriCK06 (+ Claude) | Linked topic 14 note to the now-merged ACID note: replaced two "topic 6" references (§3 database-side variant, Sources) with [[acid-transactions]] and added it to Links | [[concurrency-testing]], [[acid-transactions]]
 - 2026-11-07 | review-fix | coDEmaVEriCK06 (+ Claude) | Applied PR #24 review (Taneesh-Bhojawala): same-key test keeps "exactly one transfer posted" but the response check is now design-dependent (lock-and-wait: duplicates wait and get the original response; claim-first: duplicates while running may get 409; choice open in [[idempotency-keys]]); money conservation checked per currency including that currency's funding account (draft FR-1.10) (§2 and §5 table) | [[concurrency-testing]], [[idempotency-keys]], [[representing-money]]
 - 2026-11-07 | review-fix | Taneesh-Bhojawala (+ Codex) | Addressed PR #27 feedback by moving the proposed ADR template to docs/adr/template.md, clarifying assumptions and decision-specific citations, and consolidating the FR-3 example (SE-3, SE-5, SB-3, SB-5) | [[architecture-decision-records]]
+- 2026-11-08 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested "Understanding GitHub Actions" and connected workflow triggers, jobs, and runners to the CI skeleton and TQ-5 | [[github-actions-ci]]
+- 2026-11-08 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested GitHub's workflow events reference and mapped push and pull request triggers to TQ-5 | [[github-actions-ci]]
+- 2026-11-08 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested GitHub's PostgreSQL service container guide and documented a candidate isolated test database setup for TQ-5 | [[github-actions-ci]]
