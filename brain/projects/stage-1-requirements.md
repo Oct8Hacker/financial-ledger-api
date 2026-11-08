@@ -42,6 +42,14 @@ Answered on 2026-11-08. The full list of decisions, with reasons, goes in the SR
 - [x] Is authentication in scope? **Only one admin API key** for reversals, reconciliation and chain verification, documented as a known limitation ([[input-validation-security]]).
 - [x] What does reconciliation return on a mismatch? **200 with `status: mismatch`** and the affected currencies and wallets; no automatic repair ([[reconciliation]]).
 
+Further questions raised by the research notes, also answered on 2026-11-08:
+
+- [x] How are amounts sent in JSON? **As integers in minor units** (e.g. `10050` for ₹100.50), with a maximum of 100,000,000 per request. Zero, negative, decimal and string amounts are rejected with 422 ([[representing-money]], [[input-validation-security]]).
+- [x] Which status code means insufficient funds? **422** with an RFC 9457 problem type. **409** is kept only for an idempotency key that is still in progress ([[rest-api-design]]).
+- [x] What are the `reference_id` rules? **Required on transfers and deposits.** Same `reference_id` with the same payload returns **200** with the original transfer; with a different payload, **422** ([[idempotency-keys]]).
+- [x] How are lists paginated? **Cursor-based**, `?limit=50&cursor=…`, with a maximum of 100 ([[rest-api-design]]).
+- [x] What performance targets go in the SRS? **Expected targets, not promises**, each with how it is measured ([[srs-writing]]).
+
 Design-level questions (stack, isolation level, locking, hash-chain layout) are left to ADRs after the SRS.
 
 ## Links
