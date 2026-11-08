@@ -97,3 +97,4 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-08 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested GitHub's workflow events reference and mapped push and pull request triggers to TQ-5 | [[github-actions-ci]]
 - 2026-11-08 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested GitHub's PostgreSQL service container guide and documented a candidate isolated test database setup for TQ-5 | [[github-actions-ci]]
 - 2026-11-08 | review-fix | Taneesh-Bhojawala (+ Codex) | Addressed PR #28 feedback by linking merged test research, adding FR-4 tamper evidence coverage, and shortening the source walkthrough | [[testing-pyramid]]
+- 2026-11-08 | brain-refine | Oct8Hacker (+ Claude Code) | Moved 21 notes from inbox to resources, merged 0, fixed 0 links; filled in the index and updated the Stage 1 checklist with the agreed SRS answers | [[index]], [[stage-1-requirements]]

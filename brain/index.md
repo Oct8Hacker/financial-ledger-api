@@ -3,7 +3,7 @@ title: Brain Index
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-10-29
+updated: 2026-11-08
 tags: [index]
 requirements: []
 sources: []
@@ -35,23 +35,41 @@ _None yet._
 
 ## Resources
 
+### Project brief
+- [[financial-ledger-project-requirements]]: summary of the project PDF: FR-1 to FR-5, TQ-1 to TQ-6, the `simulate-transfer` skill and the gaps the SRS must close
+- [[sdlc-workflow-requirements]]: summary of the SDLC PDF: SB-1 to SB-6, SE-1 to SE-7 and the shared testing rules
+
 ### Process & tools
 - [[second-brain-learning-path]]: how to learn PARA, Obsidian, the AI-maintained brain and Agent Skills
+- [[para-second-brain]]: PARA, CODE and linking applied to this vault and its brain skills
 
 ### Domain (finance & ledger)
-_Planned: double-entry bookkeeping, money as integer minor units, reversals_
+- [[double-entry-bookkeeping]]: wallets as liabilities, balanced postings and the per-currency funding account (FR-1)
+- [[representing-money]]: integer minor units, ISO 4217 currencies and rejecting cross-currency transfers (FR-1, TQ-6)
+- [[immutable-ledger-reversals]]: append-only entries, full reversals linked to the original, and the insufficient-funds policy (FR-4)
+- [[reconciliation]]: checking debits = credits per currency and stored balances = ledger sums on one snapshot (FR-5)
+- [[ledger-hash-chain]]: HMAC hash chain, checkpoints and verification for tamper evidence (FR-4, FR-5)
 
 ### Data & concurrency
-_Planned: ACID transactions, race conditions and lost updates, database locking_
+- [[acid-transactions]]: what atomicity, consistency, isolation and durability mean for a transfer (FR-1, FR-3)
+- [[isolation-levels]]: concurrency anomalies, the lost update, and Read Committed vs Serializable (FR-3)
+- [[database-locking]]: `SELECT ... FOR UPDATE` in wallet-ID order, deadlocks and timeouts (FR-3)
+- [[sqlite-vs-postgresql]]: comparison of the two databases for concurrent writes, CI and permissions (stack ADR input)
 
 ### API
-_Planned: idempotency keys, REST and HTTP status codes, input validation_
+- [[idempotency-keys]]: the `Idempotency-Key` header, fingerprints, 24-hour keys and the permanent `reference_id` (FR-2)
+- [[rest-api-design]]: resource URLs, HTTP status codes, RFC 9457 problem details and OpenAPI (SE-7)
+- [[input-validation-security]]: OWASP API risks, server-side validation, mass assignment and the admin key (TQ-4)
 
 ### Testing & CI
-_Planned: testing pyramid, concurrency testing, GitHub Actions_
+- [[testing-pyramid]]: test levels and example ledger checks for FR-1 to FR-5 (TQ-1 to TQ-6)
+- [[concurrency-testing]]: making transfers truly overlap and injecting failures for rollback tests (FR-3, TQ-2)
+- [[github-actions-ci]]: workflow triggers, jobs and a PostgreSQL service container for an isolated test database (TQ-5)
 
 ### Software engineering
-_Planned: SRS writing, ADRs, traceability matrix_
+- [[srs-writing]]: writing verifiable functional and non-functional requirements (SE-1)
+- [[architecture-decision-records]]: ADR structure, lifecycle and a proposed Nygard template (SE-3)
+- [[requirements-traceability-matrix]]: linking requirements to design, code and tests (SE-5)
 
 ## Stage reviews
 _None yet. Write one at the end of each stage (SB-2)._
