@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-07
+updated: 2026-11-08
 tags: [log]
 requirements: []
 sources: []
@@ -93,3 +93,6 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-07 | review-fix | Taneesh-Bhojawala (+ Codex) | Addressed PR #27 feedback by moving the proposed ADR template to docs/adr/template.md, clarifying assumptions and decision-specific citations, and consolidating the FR-3 example (SE-3, SE-5, SB-3, SB-5) | [[architecture-decision-records]]
 - 2026-11-07 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested Martin Fowler's "Test Pyramid" overview and mapped test scope and cost to illustrative ledger checks (TQ-1 through TQ-6) | [[testing-pyramid]]
 - 2026-11-07 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Completed Ham Vocke's "The Practical Test Pyramid" with the shared examples, test levels, exploratory testing and suite design guidance, applied to illustrative ledger checks (FR-1 through FR-5, SE-7, TQ-1 through TQ-6, TQ-8) | [[testing-pyramid]]
+- 2026-11-08 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested "Understanding GitHub Actions" and connected workflow triggers, jobs, and runners to the CI skeleton and TQ-5 | [[github-actions-ci]]
+- 2026-11-08 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested GitHub's workflow events reference and mapped push and pull request triggers to TQ-5 | [[github-actions-ci]]
+- 2026-11-08 | brain-ingest | Taneesh-Bhojawala (+ Codex) | Ingested GitHub's PostgreSQL service container guide and documented a candidate isolated test database setup for TQ-5 | [[github-actions-ci]]
