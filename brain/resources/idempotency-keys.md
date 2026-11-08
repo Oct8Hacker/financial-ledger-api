@@ -3,7 +3,7 @@ title: Idempotency Keys
 type: research
 author: Oct8Hacker
 created: 2026-11-02
-updated: 2026-11-02
+updated: 2026-11-08
 tags: [idempotency, api-design, http, retries]
 requirements: [FR-2, TQ-1]
 sources:
@@ -157,7 +157,7 @@ Proposed by Oct8Hacker after reviewing the sources. These are team decisions, no
 - **Time-based keys (for team discussion):** the IETF draft allows a server to *require* time-based keys so they can be purged on expiry, but gives no format. Do we want this, or a UUID plus a server-side `created_at` timestamp for expiry?
 - **`reference_id` details (Decision 4):** should it be required on deposits too, or only transfers? What format and maximum length? Does a retry that finds an existing `reference_id` get 200 with the original transfer, or 409 that points to it?
 - Which fingerprint method: a hash of the raw body, or of selected fields? (A raw-body hash treats the same JSON with different spacing or key order as "different".)
-- **Lock-and-wait or claim-first?** If Decision 1 is built as one locked transaction (lock-and-wait), a second identical request just waits for the lock and then gets the replayed response, so it never sees `in_progress` and never gets 409. The alternative is **claim first**:
+- **Lock-and-wait or claim-first?** *Decided 2026-11-08: claim-first, so a concurrent duplicate gets 409 (see [[stage-1-requirements]]). The trade-offs below are kept as the reasoning; the ADR still decides stuck-key recovery.* If Decision 1 is built as one locked transaction (lock-and-wait), a second identical request just waits for the lock and then gets the replayed response, so it never sees `in_progress` and never gets 409. The alternative is **claim first**:
   1. Insert the key row with status `in_progress` (a UNIQUE constraint makes this atomic) and commit straight away.
   2. Do the transfer, save the response and set `completed` in a second transaction.
 
