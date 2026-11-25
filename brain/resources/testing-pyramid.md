@@ -247,3 +247,4 @@ A focused calculation test can exercise the amount and direction of the reversal
 ## Links
 
 - Related: [[financial-ledger-project-requirements]], [[sdlc-workflow-requirements]], [[acid-transactions]], [[idempotency-keys]], [[immutable-ledger-reversals]], [[representing-money]], [[stage-1-requirements]]
+- Cited by ADR-001: `docs/adr/ADR-001-technology-stack.md`

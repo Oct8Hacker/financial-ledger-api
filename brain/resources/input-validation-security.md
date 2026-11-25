@@ -167,3 +167,4 @@ The ten most common API security risks (OWASP), with the ones most relevant to a
 - Related: [[idempotency-keys]], [[representing-money]], [[immutable-ledger-reversals]]
 - Related: [[rest-api-design]] (status codes, RFC 9457 errors)
 - Planned: `concurrency-testing`
+- Cited by ADR-001: `docs/adr/ADR-001-technology-stack.md`

@@ -145,3 +145,4 @@ Negative control: the same tests against a version that uses a plain `SELECT` an
 ## Links
 
 - Related: [[stage-1-requirements]], [[double-entry-bookkeeping]], [[idempotency-keys]]
+- Cited by ADR-001: `docs/adr/ADR-001-technology-stack.md`
