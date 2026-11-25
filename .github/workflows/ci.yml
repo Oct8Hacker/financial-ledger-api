@@ -1,5 +1,5 @@
-# CI skeleton (Stage 1). Runs on every PR and on every push to main.
-# Build and test are placeholders until the tech stack is chosen (see docs/adr/).
+# CI. Runs on every PR and on every push to main.
+# Stack: Java 21, Spring Boot 4.2, PostgreSQL 18 (docs/adr/ADR-001-technology-stack.md).
 
 name: CI
 
@@ -43,7 +43,7 @@ jobs:
       - run: pip install ruff==0.6.9
       - name: Lint repository scripts and tests
         run: ruff check scripts tests
-      # TODO: lint application code once the stack is chosen.
+      # Java code is linted by Checkstyle inside the build-and-test job (./mvnw verify).
 
   secret-scan:
     name: Secret scanning
@@ -62,8 +62,32 @@ jobs:
   build-and-test:
     name: Build and test
     runs-on: ubuntu-latest
+    # A fresh PostgreSQL 18 container for every run, so tests use an isolated database (TQ-5).
+    # The credentials are CI-only test values for this throwaway container.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: ledger_test
+          POSTGRES_USER: ledger
+          POSTGRES_PASSWORD: ledger_local_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ledger -d ledger_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      # TODO: replace with the real build and test commands once the stack ADR is accepted.
-      # Tests must run against an isolated, fresh test database (TQ-5).
-      - run: echo "No application code yet. Build and test steps are added after the stack decision."
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build, Checkstyle and tests
+        run: ./mvnw -B verify
+        env:
+          TEST_DB_URL: jdbc:postgresql://localhost:5432/ledger_test
+          DB_USERNAME: ledger
+          DB_PASSWORD: ledger_local_only

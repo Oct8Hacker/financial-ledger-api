@@ -1,0 +1,24 @@
+# Local PostgreSQL 18 for development and tests (ADR-001).
+# Start it with: docker compose up -d --wait db
+# The password is a local-only test value; override it with DB_PASSWORD.
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ledger
+      POSTGRES_USER: ${DB_USERNAME:-ledger}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-ledger_local_only}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ledger-db-data:/var/lib/postgresql
+      # Creates the separate ledger_test database used by the tests (runs on first start only).
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d ledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ledger-db-data:
