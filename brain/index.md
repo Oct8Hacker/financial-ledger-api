@@ -3,7 +3,7 @@ title: Brain Index
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-08
+updated: 2026-11-25
 tags: [index]
 requirements: []
 sources: []
@@ -72,10 +72,10 @@ _None yet._
 - [[requirements-traceability-matrix]]: linking requirements to design, code and tests (SE-5)
 
 ## Stage reviews
-_None yet. Write one at the end of each stage (SB-2)._
+- [[stage-1-review]]: retrospective with outstanding SRS integration and review items.
 
 ## AI sessions
-_None yet._
+- [[ai-session-2026-11-25-p4-design]]: P4 ADR and design drafting, corrections and evaluation evidence.
 
 ## Archive
 _Notes moved to `archive/` are listed here by `brain-refine`._

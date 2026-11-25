@@ -3,7 +3,7 @@ title: Idempotency Keys
 type: research
 author: Oct8Hacker
 created: 2026-11-02
-updated: 2026-11-08
+updated: 2026-11-25
 tags: [idempotency, api-design, http, retries]
 requirements: [FR-2, TQ-1]
 sources:
@@ -174,3 +174,5 @@ Proposed by Oct8Hacker after reviewing the sources. These are team decisions, no
 ## Links
 - Related: [[stage-1-requirements]]
 - Planned notes (not merged yet): `acid-transactions`, `database-locking`, `input-validation-security`, `concurrency-testing`, `rest-api-design`
+
+- Cited by Stage 2 design: docs/design.md
