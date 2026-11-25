@@ -176,3 +176,4 @@ Proposed by Oct8Hacker after reviewing the sources. These are team decisions, no
 - Planned notes (not merged yet): `acid-transactions`, `database-locking`, `input-validation-security`, `concurrency-testing`, `rest-api-design`
 
 - Cited by [Stage 2 design](../../docs/design.md)
+- Cited by [ADR-003](../../docs/adr/ADR-003-idempotency.md)

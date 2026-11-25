@@ -3,7 +3,7 @@ title: Input Validation and API Security
 type: research
 author: Oct8Hacker
 created: 2026-11-04
-updated: 2026-11-07
+updated: 2026-11-26
 tags: [security, input-validation, authentication, rate-limiting, owasp, api-design]
 requirements: [FR-1, FR-3, FR-4, TQ-4, TQ-6, SE-7]
 sources:
@@ -167,3 +167,4 @@ The ten most common API security risks (OWASP), with the ones most relevant to a
 - Related: [[idempotency-keys]], [[representing-money]], [[immutable-ledger-reversals]]
 - Related: [[rest-api-design]] (status codes, RFC 9457 errors)
 - Planned: `concurrency-testing`
+- Cited by [ADR-003](../../docs/adr/ADR-003-idempotency.md)
