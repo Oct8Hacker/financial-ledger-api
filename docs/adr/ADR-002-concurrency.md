@@ -68,7 +68,7 @@ Any new money-moving path must follow this table. Code review checks it.
 ### 3. Steps inside one posting transaction
 
 1. `SET LOCAL lock_timeout = '2s'` and `SET LOCAL statement_timeout = '5s'` (section 4).
-2. Take lock 1. A missing account → 404 (there is no row to lock).
+2. Take lock 1. A missing account → 404 (there is no row to lock). For deposits and transfers this 404 is decided inside the posting, so it is stored like any other business rejection (step 6, FR-2.10).
 3. Take lock 2.
 4. **Existing-outcome check, before any business rule** (exactly as [ADR-003](ADR-003-idempotency.md) section 6):
    - Deposits and transfers: `SELECT ... FROM transactions WHERE reference_id = ?`.
@@ -77,7 +77,7 @@ Any new money-moving path must follow this table. Code review checks it.
      - Only a **new** reference continues to step 5.
    - Reversals: the original is already reversed → 422 (FR-4.4); the original is itself a reversal or a deposit → 422 (FR-4.5).
 5. **Business rules, on the locked rows:** for transfers, a funding account as source or destination (FR-1.6) or different currencies (FR-2.6); then the balance: a customer wallet must stay ≥ 0 after the debit (FR-1.11, FR-2.7, FR-4.6).
-6. **Business rejection** (any rule in steps 4 and 5): post nothing, leave balances and the chain head unchanged, store the 422 as the key's `completed` response (deposits and transfers), return a rejected result and commit ([ADR-001](ADR-001-technology-stack.md), FR-2.10). A rejected reversal stores nothing and the transfer stays eligible (FR-4.6).
+6. **Business rejection** (the 404 in step 2 or any rule in steps 4 and 5): post nothing, leave balances and the chain head unchanged, store the 4xx (404 or 422) as the key's `completed` response with the owner-guarded update (deposits and transfers, [ADR-003](ADR-003-idempotency.md) step 5), return a rejected result and commit ([ADR-001](ADR-001-technology-stack.md), FR-2.10). A rejected reversal stores nothing and the transfer stays eligible (FR-4.6).
 7. **Success:** insert the `transactions` row, insert the two ledger entries with their hashes (ADR-004), update both balances **relative to the stored value** (`UPDATE accounts SET stored_balance = stored_balance + :delta WHERE id = :id`, never a balance computed in the application), advance the chain head, take lock 3 to complete the key (deposits and transfers), commit.
 8. **Anything unexpected** throws and rolls back the entries, balances, chain head and stored response together (FR-3.3, [ACID transactions](../../brain/resources/acid-transactions.md)).
 
