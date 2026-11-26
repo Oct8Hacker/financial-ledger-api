@@ -99,3 +99,4 @@ Full concurrency-test details are in topic 14.
 
 - Related: [[stage-1-requirements]], [[acid-transactions]], [[database-locking]], [[idempotency-keys]], [[double-entry-bookkeeping]]
 - Cited by [ADR-003](../../docs/adr/ADR-003-idempotency.md)
+- Cited by [ADR-002](../../docs/adr/ADR-002-concurrency.md)
