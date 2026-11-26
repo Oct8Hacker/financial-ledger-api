@@ -149,7 +149,7 @@ sequenceDiagram
 
 An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's proposed stuck-key recovery rules, not changes to the SRS.
 
-The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. Business rejection commits a completed 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). A database failure rolls back; only a known rollback permits guarded claim release. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
+The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. If the key row is gone on any re-read, return to the claim step, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503, not 409 (ADR-003 section 4). Business rejection commits a completed 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). A database failure rolls back; only a known rollback permits guarded claim release. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
 
 This sequence describes keyed deposits and transfers. Reversals use the same account/head lock order and atomic ledger writes without an idempotency-key claim; P1 supplies the reversal eligibility and retry sequence. P1/P2 must confirm timeout and lease bounds.
 
@@ -197,3 +197,6 @@ After PR #31 merges, run brain-refine on spring-boot-for-the-ledger, move it to 
 - [Idempotency keys](../brain/resources/idempotency-keys.md)
 - [Reconciliation](../brain/resources/reconciliation.md)
 - [Ledger hash chain](../brain/resources/ledger-hash-chain.md)
+
+- [ADR-003: Idempotency keys and reference IDs](adr/ADR-003-idempotency.md)
+- [ADR-004: Tamper evidence](adr/ADR-004-tamper-evidence.md)
