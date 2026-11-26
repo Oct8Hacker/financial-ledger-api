@@ -79,4 +79,4 @@ The planned application tests can run under these same two event types. Meeting 
 
 - [[sdlc-workflow-requirements]] for the CI deliverables and PR checks.
 - [[financial-ledger-project-requirements]] for the isolated test database requirement (TQ-5).
-- Cited by ADR-001: `docs/adr/ADR-001-technology-stack.md`
+- Cited by [ADR-001](../../docs/adr/ADR-001-technology-stack.md)

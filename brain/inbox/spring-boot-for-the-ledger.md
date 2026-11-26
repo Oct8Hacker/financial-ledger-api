@@ -122,4 +122,4 @@ Research note for the stack decision (ADR-001). Builds on [[sqlite-vs-postgresql
 ## Links
 
 - Related: [[sqlite-vs-postgresql]], [[database-locking]], [[isolation-levels]], [[acid-transactions]], [[rest-api-design]], [[representing-money]], [[input-validation-security]], [[github-actions-ci]]
-- Cited by: `docs/adr/ADR-001-technology-stack.md`
+- Cited by [ADR-001](../../docs/adr/ADR-001-technology-stack.md)

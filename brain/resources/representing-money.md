@@ -55,4 +55,4 @@ status: draft
 - Related: [[stage-1-requirements]]
 - Wallet postings: [[double-entry-bookkeeping]]
 - Review discussion: #7
-- Cited by ADR-001: `docs/adr/ADR-001-technology-stack.md`
+- Cited by [ADR-001](../../docs/adr/ADR-001-technology-stack.md)

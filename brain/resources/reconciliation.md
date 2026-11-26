@@ -3,7 +3,7 @@ title: Ledger reconciliation
 type: research
 author: OmAghera
 created: 2026-11-06
-updated: 2026-11-07
+updated: 2026-11-26
 tags: [reconciliation, ledger, stage-1, consistency]
 requirements: [FR-1, FR-3, FR-4, FR-5, TQ-3, TQ-6]
 sources:
@@ -104,3 +104,6 @@ Acceptance cases for future implementation:
 ## Links
 
 - Related: [[stage-1-requirements]], [[double-entry-bookkeeping]], [[representing-money]], [[immutable-ledger-reversals]], [[database-locking]]
+
+- Cited by [Stage 2 design](../../docs/design.md)
+- Cited by [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
