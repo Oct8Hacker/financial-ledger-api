@@ -82,7 +82,7 @@ The idempotency table is not ledger data, so the app role may `UPDATE` and `DELE
    None of these changes the existing row (FR-2.8, FR-2.10).
 4. **Post** (the `@Retryable` `@Transactional` method from ADR-001, at PostgreSQL's default **Read Committed** level): lock the account rows (wallets, plus the funding account for deposits) in ascending ID order (ADR-002), then the chain head (ADR-004), then check business rules and `reference_id` (section 6), and only then insert the `transactions` row, the ledger entries and the balances. Finally, in the **same** transaction:
 
-   `UPDATE idempotency_keys SET status = 'completed', response_status = ?, response_body = ?, completed_at = now() WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'`
+   `UPDATE idempotency_keys SET status = 'completed', response_status = ?, response_body = ?, response_location = ?, completed_at = now() WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'`
 
    If this updates 0 rows, the claim was taken over (section 5): throw, so the whole posting rolls back. This is what keeps "only the owner stores the result" (FR-2.10). The request then re-reads the key row and answers exactly as in step 3: **409** while the new owner is still running, or the replay once it has completed. A takeover never produces a 5xx, and this is not counted as a deadlock retry.
 5. **Business rejection** (insufficient funds, currency mismatch, `reference_id` conflict, …): the same transaction stores the 422 as the `completed` response and posts nothing (FR-2.10).
@@ -103,10 +103,11 @@ The idempotency table is not ledger data, so the app role may `UPDATE` and `DELE
 ### 6. `reference_id`
 
 - Inside the posting transaction, **after** the chain-head lock and before inserting anything: `SELECT ... FROM transactions WHERE reference_id = ?`. Inserting the `transactions` row only after the head lock matters: a unique index acts as a hidden lock. If one posting inserted a `reference_id` and then waited for the head, while the head holder inserted the same `reference_id`, the two would deadlock.
-  - Not found → post as normal; the `UNIQUE` constraint guards the race.
+  - Not found → post as normal.
   - Found, same `request_fingerprint` → store and return **200** with the original transaction; post nothing (FR-2.12).
   - Found, different fingerprint → store and return **422** `reference-id-reused` (FR-2.12).
-- Race: two different keys with the same `reference_id` both pass the `SELECT`; the second `INSERT` fails with a unique violation (SQLState `23505`, Spring's `DuplicateKeyException`). That request rolls back and repeats the lookup in a fresh transaction, which now finds the committed original. (PostgreSQL raises the violation only once the other transaction has committed; if that one rolls back instead, the insert succeeds.) So this repeat happens at most once, and it is separate from ADR-001's deadlock retries.
+- Race: two different keys with the same `reference_id` cannot both pass the `SELECT`. ADR-004's single global chain-head lock is held until commit and the `SELECT` runs after it, so the second posting waits for the first to commit, and its `SELECT` (a fresh snapshot under Read Committed) then finds the committed original. If ADR-004 ever moves to more than one chain head, the unique index becomes the real guard again and this section must be revisited.
+- The `UNIQUE` index on `reference_id` stays as a safety net that should never fire in normal operation. If it ever does (unique violation, SQLState `23505`, Spring's `DuplicateKeyException`), the request rolls back and repeats the lookup once in a fresh transaction. This repeat is separate from ADR-001's deadlock retries.
 - `GET /v1/transfers?reference_id=...` reads the same column (FR-2.14).
 
 ### 7. Expiry
