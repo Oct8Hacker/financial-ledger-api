@@ -2,62 +2,161 @@
 # local-check (SK-2): build, test, start the server, call GET /v1/health, report each step.
 #
 # Usage: bash skills/local-check/scripts/local-check.sh [--port N] [--keep-running]
-#   --port N         port for the local server (default 8080)
-#   --keep-running   leave the server running after step 4
+#   --port N         port for the local server, 1-65535 (default 8080)
+#   --keep-running   after a fully successful run, leave the server (and the database) running
 #
-# Exit code: 0 when every step passed, 1 when a step failed, 2 on a usage error.
+# Exit code: 0 when every step passed, 1 when a step failed, 2 on a usage error,
+#            130 when interrupted (Ctrl-C) or terminated.
 # Logs: target/local-check/step-N.log
 # Works in Git Bash (Windows), macOS and Linux. Needs JDK 21+, Docker with Compose, curl.
+#
+# Safety: the build, the tests and the server only ever use the database container that this
+# repository's docker-compose.yml runs on the local Docker engine. Ambient database settings
+# (DB_URL, TEST_DB_URL, SPRING_DATASOURCE_*, SPRING_FLYWAY_*, ...) are overridden or rejected.
 
 set -u
+
+usage_error() {
+    echo "local-check: $1" >&2
+    echo "Usage: bash skills/local-check/scripts/local-check.sh [--port N] [--keep-running]" >&2
+    exit 2
+}
 
 PORT=8080
 KEEP_RUNNING=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --port) PORT="${2:-}"; shift 2 ;;
+        --port)
+            [ $# -ge 2 ] || usage_error "--port needs a value"
+            PORT="$2"
+            shift 2
+            ;;
         --keep-running) KEEP_RUNNING=1; shift ;;
-        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
-        *) echo "Unknown option: $1" >&2; exit 2 ;;
+        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        *) usage_error "unknown option: $1" ;;
     esac
 done
-case "$PORT" in ''|*[!0-9]*) echo "--port needs a number" >&2; exit 2 ;; esac
+case "$PORT" in ''|*[!0-9]*) usage_error "--port must be a number from 1 to 65535" ;; esac
+if [ "${#PORT}" -gt 5 ] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+    usage_error "--port must be a number from 1 to 65535"
+fi
 
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "Run inside the repository." >&2; exit 2; }
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || usage_error "run it inside the repository"
 cd "$ROOT" || exit 2
 LOG_DIR="target/local-check"
 mkdir -p "$LOG_DIR"
 
 STEP_NAMES=("Preflight" "Build" "Tests" "Start server" "GET /v1/health")
-RESULTS=()      # PASS / FAIL / SKIP per step
-TIMES=()        # seconds per step
-DETAILS=()      # one-line detail per step
+RESULTS=()
+TIMES=()
+DETAILS=()
 FAILED_AT=""
-SERVER_PID=""
+CURRENT_STEP=0
+CURRENT_PID=""      # the command a step is running right now
+SERVER_PID=""       # the server this run started
 DB_STARTED_BY_US=0
+FINISHED_OK=0
+CLEANED_UP=0
+# Every JVM this run starts carries a unique marker, so cleanup can find and stop exactly the
+# processes this run owns (on Windows a JVM's parent is not the shell that started it).
+RUN_ID="lc$$-$RANDOM$RANDOM"
+BUILD_MARK="-Dlocalcheck.run=$RUN_ID-build"
+SERVER_MARK="-Dlocalcheck.run=$RUN_ID-server"
 
-port_open() {
-    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+# ---- process and cleanup helpers --------------------------------------------------------
+
+# Stops a process and everything it started (mvnw starts a JVM, for example).
+kill_tree() {
+    local pid="$1"
+    [ -n "$pid" ] || return 0
+    kill -0 "$pid" 2>/dev/null || return 0
+    if [ -r "/proc/$pid/winpid" ] && command -v taskkill >/dev/null 2>&1; then
+        # Git Bash on Windows: the JVM is a native process; stop the whole Windows process tree.
+        taskkill //T //F //PID "$(cat "/proc/$pid/winpid")" >/dev/null 2>&1
+    fi
+    if command -v pkill >/dev/null 2>&1; then
+        pkill -TERM -P "$pid" 2>/dev/null
+    fi
+    kill -TERM "$pid" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    kill -KILL "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
 }
 
-# run_limited SECONDS LOGFILE COMMAND...: runs a command with a time limit; returns its exit
-# code, or 124 when it ran out of time.
+# kill_marked MARK: stops every process whose command line contains MARK, with its children.
+kill_marked() {
+    local mark="$1" pids pid
+    if command -v powershell >/dev/null 2>&1 && command -v taskkill >/dev/null 2>&1; then
+        pids="$(powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.CommandLine -like '*$mark*' -and \$_.Name -ne 'powershell.exe' } | ForEach-Object { \$_.ProcessId }" 2>/dev/null | tr -d '\r')"
+        for pid in $pids; do
+            taskkill //T //F //PID "$pid" >/dev/null 2>&1
+        done
+    elif command -v pkill >/dev/null 2>&1; then
+        pkill -TERM -f -- "$mark" 2>/dev/null
+        sleep 2
+        pkill -KILL -f -- "$mark" 2>/dev/null
+    fi
+}
+
+cleanup() {
+    [ "$CLEANED_UP" -eq 1 ] && return
+    CLEANED_UP=1
+    kill_tree "$CURRENT_PID"
+    CURRENT_PID=""
+    kill_marked "$BUILD_MARK"
+    # --keep-running applies only to a fully successful run.
+    if [ "$FINISHED_OK" -eq 1 ] && [ "$KEEP_RUNNING" -eq 1 ]; then
+        return
+    fi
+    kill_tree "$SERVER_PID"
+    SERVER_PID=""
+    kill_marked "$SERVER_MARK"
+    # Stop the database only if this run started it; a database that was already running stays.
+    if [ "$DB_STARTED_BY_US" -eq 1 ]; then
+        docker compose stop db >/dev/null 2>&1
+    fi
+}
+
+on_signal() {
+    trap - INT TERM
+    echo "" >&2
+    echo "local-check: interrupted during step $CURRENT_STEP (${STEP_NAMES[$CURRENT_STEP]}); cleaning up" >&2
+    cleanup
+    echo "RESULT: INTERRUPTED at step $CURRENT_STEP" >&2
+    exit 130
+}
+trap on_signal INT TERM
+trap cleanup EXIT
+
+# run_limited SECONDS LOGFILE COMMAND...: runs a command with a time limit and returns its exit
+# code, or 124 when it ran out of time. The command can be stopped by cleanup at any moment.
 run_limited() {
     local limit="$1" log="$2"; shift 2
     "$@" >"$log" 2>&1 &
-    local pid=$! waited=0
-    while kill -0 "$pid" 2>/dev/null; do
+    CURRENT_PID=$!
+    local waited=0
+    while kill -0 "$CURRENT_PID" 2>/dev/null; do
         if [ "$waited" -ge "$limit" ]; then
-            kill "$pid" 2>/dev/null
-            sleep 1
-            kill -9 "$pid" 2>/dev/null
+            kill_tree "$CURRENT_PID"
+            CURRENT_PID=""
+            kill_marked "$BUILD_MARK"
             echo "local-check: timed out after ${limit}s" >>"$log"
             return 124
         fi
         sleep 1
         waited=$((waited + 1))
     done
-    wait "$pid"
+    wait "$CURRENT_PID"
+    local code=$?
+    CURRENT_PID=""
+    return "$code"
+}
+
+port_open() {
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
 }
 
 record() {   # record STEP RESULT SECONDS DETAIL
@@ -73,28 +172,65 @@ random_key() {   # 32 random bytes, base64; never printed
     fi
 }
 
-stop_server() {
-    [ -n "$SERVER_PID" ] || return 0
-    kill "$SERVER_PID" 2>/dev/null
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        port_open "$PORT" || break
-        sleep 1
-    done
-    if port_open "$PORT" && command -v taskkill >/dev/null 2>&1; then
-        # Windows: the JVM can outlive the shell's kill; stop whatever this run started on the port.
-        for pid in $(netstat -ano 2>/dev/null | grep -E "[:.]$PORT .*LISTEN" | awk '{print $NF}' | sort -u); do
-            taskkill //PID "$pid" //F >/dev/null 2>&1
-        done
-    fi
-    SERVER_PID=""
+# ---- the only database this run may use -------------------------------------------------
+# Spring settings that could point the tests or the server somewhere else. They are removed from
+# the environment of every Maven and Java command below.
+OVERRIDE_VARS="DB_URL TEST_DB_URL SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD \
+SPRING_DATASOURCE_JDBC_URL SPRING_DATASOURCE_HIKARI_JDBC_URL SPRING_FLYWAY_URL SPRING_FLYWAY_USER \
+SPRING_FLYWAY_PASSWORD SPRING_APPLICATION_JSON SPRING_CONFIG_LOCATION SPRING_CONFIG_ADDITIONAL_LOCATION \
+SPRING_CONFIG_IMPORT SPRING_PROFILES_ACTIVE SPRING_PROFILES_INCLUDE"
+
+# Credentials for the local container: the same defaults docker-compose.yml uses.
+LOCAL_DB_USER="${DB_USERNAME:-ledger}"
+LOCAL_DB_PASSWORD="${DB_PASSWORD:-ledger_local_only}"
+LOCAL_DB_URL=""
+LOCAL_TEST_DB_URL=""
+DB_PORT=""
+
+# safe_env COMMAND...: runs a command with the database pinned to the local container. The values
+# are exported in a subshell (not passed as arguments), so no password appears in a command line.
+safe_env() {
+    (
+        for var in $OVERRIDE_VARS; do unset "$var"; done
+        export DB_URL="$LOCAL_DB_URL" TEST_DB_URL="$LOCAL_TEST_DB_URL"
+        export DB_USERNAME="$LOCAL_DB_USER" DB_PASSWORD="$LOCAL_DB_PASSWORD"
+        exec "$@"
+    )
+}
+
+# safe_maven ARGS...: the Maven wrapper under safe_env; its JVM carries the build marker.
+safe_maven() {
+    (
+        export MAVEN_OPTS="${MAVEN_OPTS:-} $BUILD_MARK"
+        safe_env ./mvnw "$@"
+    )
+}
+
+docker_is_local() {
+    local host
+    host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)}"
+    case "$host" in
+        unix://*|npipe://*) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
 # ---- Step 0: preflight ------------------------------------------------------------------
+CURRENT_STEP=0
 start=$SECONDS
 problem=""
+ignored=""
+for var in $OVERRIDE_VARS; do
+    if [ -n "${!var:-}" ]; then ignored="$ignored $var"; fi
+done
 java_major="$(java -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/')"
 if ! [[ "$java_major" =~ ^[0-9]+$ ]] || [ "$java_major" -lt 21 ]; then
     problem="JDK 21 or newer not found (java -version: ${java_major:-none})"
+elif printf '%s %s %s %s' "${JAVA_TOOL_OPTIONS:-}" "${_JAVA_OPTIONS:-}" "${JDK_JAVA_OPTIONS:-}" "${MAVEN_OPTS:-}" \
+        | grep -qiE 'spring\.|datasource|flyway'; then
+    problem="JAVA_TOOL_OPTIONS/_JAVA_OPTIONS/JDK_JAVA_OPTIONS/MAVEN_OPTS set Spring or database options; unset them"
+elif ! docker_is_local; then
+    problem="Docker does not point at the local engine (DOCKER_HOST or the docker context is remote)"
 elif ! docker info >"$LOG_DIR/step-0.log" 2>&1; then
     problem="Docker is not running (docker info failed)"
 elif port_open "$PORT"; then
@@ -107,19 +243,31 @@ else
     fi
     if ! run_limited 120 "$LOG_DIR/step-0.log" docker compose up -d --wait db; then
         problem="PostgreSQL container did not become healthy (docker compose up -d --wait db)"
+    else
+        mapping="$(docker compose port db 5432 2>/dev/null | tr -d '\r' | tail -1)"
+        DB_PORT="${mapping##*:}"
+        if ! [[ "$DB_PORT" =~ ^[0-9]+$ ]]; then
+            problem="could not find the local port of the db container (docker compose port db 5432)"
+        else
+            LOCAL_DB_URL="jdbc:postgresql://localhost:$DB_PORT/ledger"
+            LOCAL_TEST_DB_URL="jdbc:postgresql://localhost:$DB_PORT/ledger_test"
+        fi
     fi
 fi
 if [ -n "$problem" ]; then
     record 0 FAIL $((SECONDS - start)) "$problem"
 else
-    record 0 PASS $((SECONDS - start)) "Java $java_major, Docker up, PostgreSQL 18 healthy, port $PORT free"
+    detail="Java $java_major, local Docker, PostgreSQL 18 on localhost:$DB_PORT, port $PORT free"
+    [ -n "$ignored" ] && detail="$detail; ignored:$ignored"
+    record 0 PASS $((SECONDS - start)) "$detail"
 fi
 
 # ---- Step 1: build ----------------------------------------------------------------------
 JAR=""
 if [ -z "$FAILED_AT" ]; then
+    CURRENT_STEP=1
     start=$SECONDS
-    if run_limited 300 "$LOG_DIR/step-1.log" ./mvnw -B -DskipTests package; then
+    if run_limited 300 "$LOG_DIR/step-1.log" safe_maven -B -DskipTests package; then
         JAR="$(ls target/*.jar 2>/dev/null | grep -v '\.original$' | head -1)"
         if [ -n "$JAR" ]; then
             record 1 PASS $((SECONDS - start)) "$JAR"
@@ -138,8 +286,9 @@ fi
 
 # ---- Step 2: tests ----------------------------------------------------------------------
 if [ -z "$FAILED_AT" ]; then
+    CURRENT_STEP=2
     start=$SECONDS
-    run_limited 600 "$LOG_DIR/step-2.log" ./mvnw -B verify
+    run_limited 600 "$LOG_DIR/step-2.log" safe_maven -B verify
     code=$?
     tr -d '\r' <"$LOG_DIR/step-2.log" >"$LOG_DIR/step-2.clean.log"
     summary="$(grep -E 'Tests run: [0-9]+, Failures: [0-9]+, Errors: [0-9]+, Skipped: [0-9]+$' "$LOG_DIR/step-2.clean.log" | tail -1 \
@@ -149,7 +298,7 @@ if [ -z "$FAILED_AT" ]; then
     else
         failed_tests="$(grep -E '^\[ERROR\]   [A-Za-z0-9_.]+\.[A-Za-z0-9_]+' "$LOG_DIR/step-2.clean.log" | awk '{print $2}' \
             | sed 's/:.*//' | sort -u | head -5 | tr '\n' ' ')"
-        checkstyle="$(grep -m1 -E 'Checkstyle violation|You have [1-9][0-9]* Checkstyle' "$LOG_DIR/step-2.clean.log" | cut -c1-120)"
+        checkstyle="$(grep -m1 -E 'You have [1-9][0-9]* Checkstyle' "$LOG_DIR/step-2.clean.log" | cut -c1-120)"
         reason="${summary:-${checkstyle:-verify failed (code $code)}}"
         [ -n "$failed_tests" ] && reason="$reason: $failed_tests"
         record 2 FAIL $((SECONDS - start)) "$reason"
@@ -158,10 +307,12 @@ fi
 
 # ---- Step 3: start the server -----------------------------------------------------------
 if [ -z "$FAILED_AT" ]; then
+    CURRENT_STEP=3
     start=$SECONDS
     # Throwaway local keys (NFR-8): generated per run, never printed or written to logs.
+    # The command-line datasource URL outranks every other Spring setting.
     LEDGER_ADMIN_KEY="$(random_key)" LEDGER_HMAC_KEY="$(random_key)" SERVER_PORT="$PORT" \
-        java -jar "$JAR" >"$LOG_DIR/step-3.log" 2>&1 &
+        safe_env java "$SERVER_MARK" -jar "$JAR" "--spring.datasource.url=$LOCAL_DB_URL" >"$LOG_DIR/step-3.log" 2>&1 &
     SERVER_PID=$!
     up=0
     for _ in $(seq 1 60); do
@@ -181,6 +332,7 @@ fi
 
 # ---- Step 4: call the read-only endpoint ------------------------------------------------
 if [ -z "$FAILED_AT" ]; then
+    CURRENT_STEP=4
     start=$SECONDS
     status="$(curl -s -o "$LOG_DIR/health-body.json" -w '%{http_code}' --max-time 15 "http://localhost:$PORT/v1/health")"
     body="$(cat "$LOG_DIR/health-body.json" 2>/dev/null)"
@@ -193,12 +345,9 @@ if [ -z "$FAILED_AT" ]; then
 fi
 
 # ---- Step 5: report and clean up --------------------------------------------------------
-if [ "$KEEP_RUNNING" -eq 0 ] || [ -n "$FAILED_AT" ]; then
-    stop_server
-fi
-if [ "$DB_STARTED_BY_US" -eq 1 ] && { [ "$KEEP_RUNNING" -eq 0 ] || [ -n "$FAILED_AT" ]; }; then
-    docker compose stop db >/dev/null 2>&1
-fi
+[ -z "$FAILED_AT" ] && FINISHED_OK=1
+trap - INT TERM
+cleanup
 
 java_line="$(java -version 2>&1 | head -1)"
 echo "local-check  $(date '+%Y-%m-%d %H:%M')  ($(uname -s), ${java_line})"
@@ -210,7 +359,7 @@ for i in 0 1 2 3 4; do
         printf '[%s] %d %-15s %4ss  %s\n' "$result" "$i" "${STEP_NAMES[$i]}" "${TIMES[$i]}" "${DETAILS[$i]}"
     fi
 done
-if [ -z "$FAILED_AT" ]; then
+if [ "$FINISHED_OK" -eq 1 ]; then
     if [ "$KEEP_RUNNING" -eq 1 ]; then
         echo "RESULT: PASS  (server left running on port $PORT)"
     else

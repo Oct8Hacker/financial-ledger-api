@@ -10,8 +10,8 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
 
 ## Inputs
 - None required. Run from anywhere inside the repository.
-- *Optional:* `--port N` when port 8080 is taken (the script checks this in preflight).
-- *Optional:* `--keep-running` to leave the server up after step 4, for example for a demo.
+- *Optional:* `--port N` (1 to 65535) when port 8080 is taken (the script checks this in preflight). A missing or invalid value stops the script with exit code 2.
+- *Optional:* `--keep-running` to leave the server (and the database) up after a **fully successful** run, for example for a demo. After a failure or an interruption everything this run started is stopped anyway.
 
 ## Steps
 1. **Run the script** from the repository root:
@@ -22,7 +22,7 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
 
    | Step | What it does | Passes when |
    |---|---|---|
-   | 0 Preflight | Checks `java -version` (21 or newer), `docker info` and that the port is free; starts PostgreSQL 18 with `docker compose up -d --wait db` | everything is present and the database is healthy |
+   | 0 Preflight | Checks `java -version` (21 or newer), that Docker points at the **local** engine and is running, that no JVM/Maven options set Spring or database settings, and that the port is free; starts PostgreSQL 18 with `docker compose up -d --wait db` and reads its local port | everything is present, local and healthy; lists any database variables it is ignoring |
    | 1 Build | `./mvnw -B -DskipTests package` (limit 5 min) | exit code 0 and an application jar in `target/` |
    | 2 Tests | `./mvnw -B verify`: Checkstyle and every test, against the `ledger_test` database (limit 10 min, TQ-5) | exit code 0; reports run / failed / errors / skipped counts and failed test names |
    | 3 Start server | Runs the jar on the chosen port with throwaway `LEDGER_ADMIN_KEY` and `LEDGER_HMAC_KEY` values generated for this run (NFR-8, never printed) | the port answers within 60 s and the process is alive |
@@ -30,6 +30,10 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
    | 5 Report | Stops the server (unless `--keep-running`), stops the database container only if this run started it, prints the report | exit code 0 if every step passed, 1 otherwise |
 
    When a step fails, every later step is reported `SKIP`, so the report shows which step broke (SK-2.2).
+
+   **Only the local database is ever used.** Steps 1 to 3 run with the database pinned to this repository's Docker Compose container: `DB_URL`, `TEST_DB_URL`, `SPRING_DATASOURCE_*`, `SPRING_FLYWAY_*`, `SPRING_APPLICATION_JSON`, `SPRING_CONFIG_*` and `SPRING_PROFILES_*` are removed from their environment and replaced by the container's URLs, and the server also gets the URL on its command line. A remote Docker host, or JVM/Maven options that set Spring or database settings, stop the run in preflight.
+
+   **Cleanup always happens.** On success, failure, Ctrl-C or termination the script stops what it started: the command a step was running, the server, and the database container if this run started it. A database that was already running is left running. Every JVM the run starts carries a marker (`-Dlocalcheck.run=...`), so cleanup stops only those processes. An interrupted run prints `RESULT: INTERRUPTED at step N` and exits with 130.
 2. **Read the report** and pass it on unchanged. For a failure, open the named log file and quote the relevant lines (the first `[ERROR]`, the failed test, or the last lines of the server log). Typical causes:
    - Step 0: Docker Desktop not running, JDK too old, or the port busy (rerun with `--port`).
    - Step 1: a compile error.
@@ -41,7 +45,7 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
 ## Report format
 ```
 local-check  2026-11-26 18:02  (MINGW64_NT-10.0-26300, java version "25.0.1" 2025-10-21 LTS)
-[PASS] 0 Preflight          3s  Java 25, Docker up, PostgreSQL 18 healthy, port 8081 free
+[PASS] 0 Preflight          3s  Java 25, local Docker, PostgreSQL 18 on localhost:5432, port 8081 free
 [PASS] 1 Build             14s  target/financial-ledger-api-0.0.1-SNAPSHOT.jar
 [PASS] 2 Tests             41s  9 run, 0 failed, 0 errors, 0 skipped
 [PASS] 3 Start server       6s  port 8081
@@ -50,7 +54,7 @@ RESULT: PASS
 ```
 A failure:
 ```
-[PASS] 0 Preflight          3s  Java 25, Docker up, PostgreSQL 18 healthy, port 8081 free
+[PASS] 0 Preflight          3s  Java 25, local Docker, PostgreSQL 18 on localhost:5432, port 8081 free
 [PASS] 1 Build             13s  target/financial-ledger-api-0.0.1-SNAPSHOT.jar
 [FAIL] 2 Tests             38s  9 run, 1 failed, 0 errors, 0 skipped: HealthControllerTest.returnsOkWhenTheDatabaseAnswers
 [SKIP] 3 Start server
@@ -62,8 +66,8 @@ RESULT: FAIL at step 2  (log: target/local-check/step-2.log)
 - Read-only: call only `GET /v1/health`. Never call an endpoint that creates or moves money.
 - Never print, log or commit the admin key, the HMAC key or database passwords (NFR-8, AGENTS.md rule 3).
 - Never edit source files, commit or push. This skill only checks.
-- Never point the run at a shared or production database; it uses the local Docker Compose database only.
-- Always let step 5 run, even after a failure, so no server is left running.
+- Never point the run at a shared or production database. The script enforces this; do not work around it by editing the script or by running Maven or the jar by hand with other settings.
+- Let the script finish or interrupt it with Ctrl-C; never kill it with `kill -9`, which skips cleanup.
 - Report what happened. Never mark a step PASS that did not run or that timed out.
 
 ## Done when
@@ -73,7 +77,7 @@ RESULT: FAIL at step 2  (log: target/local-check/step-2.log)
 - [ ] The exit code matches the result
 
 ## Evaluation (TQ-7)
-Before each stage submission, run cases L1 to L8 in `docs/testing/skill-evaluations.md` and record the results there.
+Before each stage submission, run cases L1 to L12 in `docs/testing/skill-evaluations.md` and record the results there.
 
 ## References
 - [[sdlc-workflow-requirements]]: the five local-check steps (SDLC section 3) and TQ-7
