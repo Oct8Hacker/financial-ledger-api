@@ -6,7 +6,7 @@ Proposed
 
 - Date: 2026-11-26
 - Owner: Oct8Hacker
-- Requirements: FR-1.9 to FR-1.11, FR-2.10, FR-3.1 to FR-3.5, FR-4.4, FR-4.6, NFR-1, NFR-2, NFR-5, TQ-2, TQ-4, TBD-9
+- Requirements: FR-1.9 to FR-1.11, FR-2.10, FR-2.12, FR-3.1 to FR-3.5, FR-4.4 to FR-4.6, NFR-1, NFR-2, NFR-5, TQ-2, TQ-4, TBD-9
 
 ## Context
 
@@ -28,7 +28,7 @@ Already decided by the merged ADRs, which this ADR must fit:
 - [ADR-004](ADR-004-tamper-evidence.md): one global `chain_head` row, locked by every posting and held until commit. ADR-004 proposes the shared order "affected accounts in ascending UUID order, then the chain head, then the guarded idempotency update" and asks this ADR to review original-transfer locks, uniqueness checks and implicit foreign-key locks before that order is endorsed.
 - [Stage 2 design](../design.md): one `ACCOUNT` entity (`id`, `currency`, `stored_balance`, `account_type`, `created_at`) specialized as `WALLET` or `FUNDING_ACCOUNT`, here the `accounts` table; `TRANSACTION.original_transfer_id` is a nullable `UNIQUE` foreign key, so a transfer has at most one reversal.
 
-**Decision drivers:** no lost update and no overdraft under any interleaving; no deadlock between any two money movements; one lock order that every path follows; requests that finish or fail within ADR-003's 30-second lease; simple to explain and to test.
+**Decision drivers:** no lost update and no overdraft under any interleaving; no deadlock between any two money movements; one lock order that every path follows; postings that stay correct even if they outlive ADR-003's 30-second lease; simple to explain and to test.
 
 **Considered options:**
 
@@ -68,20 +68,27 @@ Any new money-moving path must follow this table. Code review checks it.
 ### 3. Steps inside one posting transaction
 
 1. `SET LOCAL lock_timeout = '2s'` and `SET LOCAL statement_timeout = '5s'` (section 4).
-2. Take lock 1. A missing account → 404. For transfers, a funding account as source or destination (FR-1.6) or different currencies (FR-2.6) → business rejection.
+2. Take lock 1. A missing account → 404 (there is no row to lock).
 3. Take lock 2.
-4. Look up `reference_id` (deposits and transfers, ADR-003) or "already reversed" (reversals). Then check the balance **on the locked row**: a customer wallet must stay ≥ 0 after the debit (FR-1.11, FR-2.7, FR-4.6).
-5. **Business rejection:** post nothing, leave balances and the chain head unchanged, store the 422 as the key's `completed` response (deposits and transfers), return a rejected result and commit ([ADR-001](ADR-001-technology-stack.md), FR-2.10). A rejected reversal stores nothing and the transfer stays eligible (FR-4.6).
-6. **Success:** insert the `transactions` row, insert the two ledger entries with their hashes (ADR-004), update both balances **relative to the stored value** (`UPDATE accounts SET stored_balance = stored_balance + :delta WHERE id = :id`, never a balance computed in the application), advance the chain head, take lock 3 to complete the key (deposits and transfers), commit.
-7. **Anything unexpected** throws and rolls back the entries, balances, chain head and stored response together (FR-3.3, [ACID transactions](../../brain/resources/acid-transactions.md)).
+4. **Existing-outcome check, before any business rule** (exactly as [ADR-003](ADR-003-idempotency.md) section 6):
+   - Deposits and transfers: `SELECT ... FROM transactions WHERE reference_id = ?`.
+     - Existing reference, **same** `request_fingerprint` → store the **200** with the original transaction as the key's `completed` response (owner-guarded, lock 3) and commit, with no new transaction, entries, balance change or chain-head change (FR-2.12). This exit comes **before** the balance check, so a new-key retry of a transfer that succeeded earlier still gets 200 even if the sender has spent the rest of the money since.
+     - Existing reference, **different** fingerprint → store the **422** (`reference-id-reused`) the same way and commit (FR-2.12).
+     - Only a **new** reference continues to step 5.
+   - Reversals: the original is already reversed → 422 (FR-4.4); the original is itself a reversal or a deposit → 422 (FR-4.5).
+5. **Business rules, on the locked rows:** for transfers, a funding account as source or destination (FR-1.6) or different currencies (FR-2.6); then the balance: a customer wallet must stay ≥ 0 after the debit (FR-1.11, FR-2.7, FR-4.6).
+6. **Business rejection** (any rule in steps 4 and 5): post nothing, leave balances and the chain head unchanged, store the 422 as the key's `completed` response (deposits and transfers), return a rejected result and commit ([ADR-001](ADR-001-technology-stack.md), FR-2.10). A rejected reversal stores nothing and the transfer stays eligible (FR-4.6).
+7. **Success:** insert the `transactions` row, insert the two ledger entries with their hashes (ADR-004), update both balances **relative to the stored value** (`UPDATE accounts SET stored_balance = stored_balance + :delta WHERE id = :id`, never a balance computed in the application), advance the chain head, take lock 3 to complete the key (deposits and transfers), commit.
+8. **Anything unexpected** throws and rolls back the entries, balances, chain head and stored response together (FR-3.3, [ACID transactions](../../brain/resources/acid-transactions.md)).
 
 ### 4. Timeouts and retries
 
 - **Lock timeout 2 s** (`SET LOCAL lock_timeout`): a lock wait longer than this aborts with SQLState `55P03` (`lock_not_available`). It is **not** retried, because waiting that long means heavy contention; the API returns **503** problem details and the client retries later with the same `Idempotency-Key`. Which Spring exception `55P03` arrives as is confirmed by a test, and the error handler maps it by SQLState.
 - **Statement timeout 5 s** (`SET LOCAL statement_timeout`): a safety net so no statement hangs. It aborts with `57014` (`query_canceled`), also mapped to 503 and not retried. It is set per posting transaction only, so reconciliation's longer scans are not affected.
 - **Deadlock or serialization failure:** retried by ADR-001's `@Retryable` (`includes = PessimisticLockingFailureException.class`, `maxRetries = 2`, `delay = 20` ms, `jitter = 10` ms, `multiplier = 2`), each attempt a fresh transaction, then 503. With the lock order above, deadlocks should not occur and Read Committed raises no serialization failures; the retry is the safety net FR-3.4 asks for.
-- **Worst case for one request:** 3 attempts × (two lock waits of at most 2 s each, plus the work) plus backoff, about 13 s, inside ADR-003's 30-second lease. This answers ADR-003's open question: the 30-second lease fits.
-- **Connection pool:** HikariCP waits at most 5 s for a free connection (already set by the skeleton), then 503, so no request queues past its lease.
+- **Connection pool:** HikariCP waits at most 5 s each time a request asks for a free connection (already set by the skeleton), then 503.
+- **No request-level time bound is claimed.** `lock_timeout` limits **each lock wait** and `statement_timeout` **each statement**; neither limits a transaction or a request ([PostgreSQL 18: client connection defaults](https://www.postgresql.org/docs/18/runtime-config-client.html)). One attempt can wait on up to four locks (two account rows, the chain head, the key row) and run several statements; a retry asks the pool for a connection again; application and network time come on top. So these settings do not prove that a posting finishes inside ADR-003's 30-second lease. A rough figure of about 13 s for three slow attempts is an **unverified estimate**; real posting times are measured in the load test (TBD-12).
+- **Correctness does not depend on the lease** (ADR-003): if a slow but healthy posting outlives its lease and another request with the same key and payload takes the key over, the owner-token guard lets only one of them commit. The slow posting's final guarded update matches 0 rows, so it rolls back everything, including its entries and chain-head change. The lease length only decides how often a slow request is taken over and rolled back; whether 30 s is long enough stays an open question for measurement.
 
 ### 5. Database constraints (NFR-5)
 
@@ -113,12 +120,14 @@ Wallet details, balances and entry lists are plain reads at Read Committed with 
 - Deadlock retry: inject one `40P01` → the transfer posts exactly once.
 - Constraint: a direct `UPDATE` that would make a customer wallet negative fails on the `CHECK`.
 - Load (NFR-2): 100 concurrent transfers on one wallet → correct balance and no lost updates.
+- Reference replay before the balance check (FR-2.12): transfer INR 80 from a wallet holding INR 100 with key K1 and `reference_id` R; spend the remaining INR 20; retry with a **new** key K2 and the same R and payload → 200 with the original transfer, no new entries, balances and chain head unchanged, K2 stored as `completed` 200. The same with a different amount → 422 `reference-id-reused`.
+- Slow posting and lease expiry: hold a posting inside its transaction (test hook) past the 30-second lease; a retry with the same key and payload takes the key over and posts; release the slow posting → its guarded update matches 0 rows and it rolls back; exactly one posting exists, the chain has no gap or fork, and neither request gets a 5xx (the slow one answers 409 or the replay, as ADR-003 section 4 describes).
 
-**Revisit when:** a feature adds a rule across several accounts (holds or limits; write skew becomes possible), the chain head or a funding account becomes the bottleneck in the load test, or the 2-second lock timeout causes 503s under the SRS's proposed load.
+**Revisit when:** a feature adds a rule across several accounts (holds or limits; write skew becomes possible), the chain head or a funding account becomes the bottleneck in the load test, or the 2-second lock timeout causes 503s, or postings outlive the 30-second lease, under the SRS's proposed load.
 
 ## Open questions for the team
 
-1. Lock timeout 2 s and statement timeout 5 s: confirm with coDEmaVEriCK06 against ADR-003's 30-second lease (this ADR's worst case is about 13 s).
+1. Lease length against real posting times: the 2 s lock timeout and 5 s statement timeout apply per wait and per statement, so they do not bound a request. Measure posting latency in the load test (TBD-12) and confirm the 30-second lease with coDEmaVEriCK06; correctness does not depend on it.
 2. A transfer from a wallet to itself is not covered by the SRS. The locking handles it (one row), but whether it is allowed is a business rule the team must decide without contradicting the SRS.
 
 ## References
@@ -133,4 +142,4 @@ Wallet details, balances and entry lists are plain reads at Read Committed with 
 - [ADR-003: Idempotency keys and reference IDs](ADR-003-idempotency.md)
 - [ADR-004: Tamper evidence](ADR-004-tamper-evidence.md)
 - [Stage 2 design](../design.md)
-- [Final SRS v1.0](../SRS_Final.pdf) (entry point: [docs/srs.md](../srs.md)): FR-1.6, FR-1.9 to FR-1.11, FR-2.6, FR-2.7, FR-2.10, FR-3.1 to FR-3.5, FR-4.4, FR-4.6, FR-5.6, NFR-1, NFR-2, NFR-5, TQ-2, TQ-4, TBD-9, TBD-12
+- [Final SRS v1.0](../SRS_Final.pdf) (entry point: [docs/srs.md](../srs.md)): FR-1.6, FR-1.9 to FR-1.11, FR-2.6, FR-2.7, FR-2.10, FR-2.12, FR-3.1 to FR-3.5, FR-4.4 to FR-4.6, FR-5.6, NFR-1, NFR-2, NFR-5, TQ-2, TQ-4, TBD-9, TBD-12
