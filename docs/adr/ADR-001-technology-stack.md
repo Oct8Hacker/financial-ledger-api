@@ -14,7 +14,7 @@ The final SRS (v1.0, `docs/SRS_Final.pdf`) fixes what the system must do, but no
 
 What the stack must support:
 
-- **FR-3:** concurrent transfers on the same wallet with no lost updates. Transfers on different wallets should not have to wait for each other.
+- **FR-3:** concurrent transfers on the same wallet with no lost updates. Transfers on different wallets should not wait for each other's account locks.
 - **FR-4:** ledger rows are never updated or deleted, enforced by the database and not only by application code.
 - **TQ-5:** CI runs the tests against a fresh, isolated database on every pull request.
 - **TQ-6 / C-1:** money is stored as integers in minor units; the database and the API reject anything else (IF-2: string, decimal, zero and negative amounts get 422).
@@ -30,7 +30,7 @@ The project brief strongly encourages SQLite; the professor has confirmed that P
 *Database*
 
 1. **SQLite:** nothing to install, one file per database. But only one writer at a time for the whole database, no `GRANT`/`REVOKE`, flexible typing unless tables are `STRICT`, and foreign keys off by default ([SQLite vs PostgreSQL](../../brain/resources/sqlite-vs-postgresql.md), [Database locking](../../brain/resources/database-locking.md)).
-2. **PostgreSQL:** row-level locks with `SELECT ... FOR UPDATE`, so only transfers on the same wallet wait. Strict types, foreign keys on by default, `REVOKE UPDATE, DELETE, TRUNCATE` on ledger tables, and deferred constraint triggers. Costs: Docker (or a local install) for every member and a service container in CI ([SQLite vs PostgreSQL](../../brain/resources/sqlite-vs-postgresql.md), [CI with GitHub Actions](../../brain/resources/github-actions-ci.md)).
+2. **PostgreSQL:** row-level locks with `SELECT ... FOR UPDATE`, so only transfers on the same wallet wait for each other's account locks (the final posting step is still shared, see Consequences). Strict types, foreign keys on by default, `REVOKE UPDATE, DELETE, TRUNCATE` on ledger tables, and deferred constraint triggers. Costs: Docker (or a local install) for every member and a service container in CI ([SQLite vs PostgreSQL](../../brain/resources/sqlite-vs-postgresql.md), [CI with GitHub Actions](../../brain/resources/github-actions-ci.md)).
 
 *Language and framework*
 
@@ -54,7 +54,7 @@ Python + FastAPI is not chosen because the team prefers Java and Spring's transa
 
 ## Consequences
 
-- Transfers on different wallets run in parallel; transfers on the same wallet queue on a row lock taken in ascending wallet-ID order ([Database locking](../../brain/resources/database-locking.md)). ADR-002 (concurrency) records the locking details.
+- **Parallelism is partial.** Transfers on the same wallet queue on account row locks taken in ascending ID order ([Database locking](../../brain/resources/database-locking.md)). Transfers on different wallets do their validation and take their account locks in parallel, but they do **not** finish in parallel: [ADR-004](ADR-004-tamper-evidence.md) makes every posting take one global chain-head lock and hold it until commit, covering the reference and business checks, the transaction insert, the HMAC work, the balance changes and the idempotency completion. So the final part of every posting is serialized across the whole ledger, a throughput limit to measure in the load test (TBD-12). ADR-002 (concurrency) records the locking details.
 - **Deadlocks and serialization failures are retried, then reported as 503.** With the pgjdbc driver, Spring's default exception translator turns a PostgreSQL deadlock (`40P01`) into `PessimisticLockingFailureException` and a serialization failure (`40001`) into `CannotAcquireLockException`, a subclass of it. PostgreSQL has already rolled the transaction back, so retrying from the start is safe ([Database locking](../../brain/resources/database-locking.md)). We use Spring Framework 7's built-in `@Retryable` (enabled with `@EnableResilientMethods`) on each money-moving `@Transactional` method:
   - `includes = PessimisticLockingFailureException.class`, `maxRetries = 2` (3 attempts in total), a short delay with jitter and a multiplier.
   - Spring always applies the retry **outside** the transaction, so every attempt runs in a fresh transaction. The method must be the outermost transaction (called from the controller, not from inside another transaction), otherwise the retry would wrap a transaction it cannot restart.
@@ -97,5 +97,6 @@ Python + FastAPI is not chosen because the team prefers Java and Spring's transa
 - [Representing money](../../brain/resources/representing-money.md)
 - [Idempotency keys](../../brain/resources/idempotency-keys.md)
 - [ADR-003: Idempotency keys and reference IDs](ADR-003-idempotency.md)
+- [ADR-004: Tamper evidence](ADR-004-tamper-evidence.md)
 - [Final SRS v1.0](../SRS_Final.pdf) (entry point: [docs/srs.md](../srs.md)): FR-2, FR-2.10, FR-3, FR-3.3, FR-4, IF-1 to IF-10, TQ-4, TQ-5, TQ-6, SE-6, SE-7, TBD-6, TBD-8
 - Spring Framework: [Rolling back a declarative transaction](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html)

@@ -3,7 +3,7 @@ title: "Spring Boot for the ledger"
 type: research
 author: Oct8Hacker
 created: "2026-11-25"
-updated: "2026-11-25"
+updated: "2026-11-26"
 tags: [stage-2, research, stack, java, spring-boot, postgresql]
 requirements: [FR-3, FR-4, TQ-5, TQ-6, SE-6, SE-7]
 sources:
@@ -83,7 +83,7 @@ Research note for the stack decision (ADR-001). Builds on [[sqlite-vs-postgresql
 ## How it applies to our project
 
 - **ADR-001:** Java 21 is inside Spring Boot 4.2's range (17 to 27). Pin **PostgreSQL 18** rather than 19: 19 is a week old and not yet on Flyway's supported list.
-- **FR-3 / FR-4 / ADR-002:** every money movement is one `@Transactional` service method called from outside its bean. Throw unchecked exceptions for business rejections, or set `rollbackFor`, so nothing half-written commits ([[acid-transactions]]). Write the locking SQL by hand with `JdbcClient`.
+- **FR-3 / FR-4 / FR-2.10 / ADR-002:** every money movement is one `@Transactional` service method called from outside its bean. A **business rejection** (insufficient funds, currency mismatch, a reused `reference_id`) is a normal outcome, not an exception: the method posts no entries, stores the 422 as the key's `completed` response with the owner-guarded update (ADR-003), returns a rejected result and **commits**, so a retry replays the stored 422; the controller maps the result to the HTTP error only after the commit. **Unexpected errors** (including a guarded update that matches 0 rows) throw unchecked exceptions and roll everything back; set `rollbackFor = Exception.class` so a checked exception can never commit a half-written posting ([[acid-transactions]], [[idempotency-keys]]). Write the locking SQL by hand with `JdbcClient`.
 - **TQ-5:** Flyway runs the schema on startup, so the CI PostgreSQL service container gets the schema automatically ([[github-actions-ci]]).
 - **IF-10:** use `ProblemDetail` for every error, including validation errors, and set the status to 422 where the SRS requires it (Spring's default for validation errors is 400).
 - **IF-2 / TQ-6:** amounts are `long` minor units. Jackson's defaults would silently truncate `100.5` to `100` and accept `"100"`, so the app's mapper disables `ACCEPT_FLOAT_AS_INT` and fails string and float coercion for integer fields. Negative tests send `100.5`, `"100"`, `0` and `-1` and expect 422 for each; rounding or truncating an amount would change the requested transfer ([[representing-money]]).
