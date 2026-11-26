@@ -31,7 +31,7 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
 
    When a step fails, every later step is reported `SKIP`, so the report shows which step broke (SK-2.2).
 
-   **Only the local database is ever used.** Steps 1 to 3 run with the database pinned to this repository's Docker Compose container: `DB_URL`, `TEST_DB_URL`, `SPRING_DATASOURCE_*`, `SPRING_FLYWAY_*`, `SPRING_APPLICATION_JSON`, `SPRING_CONFIG_*` and `SPRING_PROFILES_*` are removed from their environment and replaced by the container's URLs, and the server also gets the URL on its command line. A remote Docker host, or JVM/Maven options that set Spring or database settings, stop the run in preflight.
+   **Only the local database is ever used.** Steps 1 to 3 run with the database pinned to this repository's Docker Compose container: `DB_URL`, `TEST_DB_URL`, `SPRING_DATASOURCE_*`, `SPRING_FLYWAY_*`, `SPRING_APPLICATION_JSON`, `SPRING_CONFIG_*` and `SPRING_PROFILES_*` are removed from their environment and replaced by the container's URLs, and the server also gets the URL on its command line. A remote Docker host, or `JAVA_TOOL_OPTIONS`/`_JAVA_OPTIONS`/`JDK_JAVA_OPTIONS`/`MAVEN_OPTS` that set Spring or database settings, stop the run in preflight, before any Java runs; the report names the variable but never shows its value. Other values in the three JVM option variables are not passed to the JVMs the script starts (a JVM prints them on startup, and they can hold secrets).
 
    **Cleanup always happens.** On success, failure, Ctrl-C or termination the script stops what it started: the command a step was running, the server, and the database container if this run started it. A database that was already running is left running. Every JVM the run starts carries a marker (`-Dlocalcheck.run=...`), so cleanup stops only those processes. An interrupted run prints `RESULT: INTERRUPTED at step N` and exits with 130.
 2. **Read the report** and pass it on unchanged. For a failure, open the named log file and quote the relevant lines (the first `[ERROR]`, the failed test, or the last lines of the server log). Typical causes:
@@ -44,7 +44,7 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
 
 ## Report format
 ```
-local-check  2026-11-26 18:02  (MINGW64_NT-10.0-26300, java version "25.0.1" 2025-10-21 LTS)
+local-check  2026-11-26 18:02  (MINGW64_NT-10.0-26300, java version "25.0.1")
 [PASS] 0 Preflight          3s  Java 25, local Docker, PostgreSQL 18 on localhost:5432, port 8081 free
 [PASS] 1 Build             14s  target/financial-ledger-api-0.0.1-SNAPSHOT.jar
 [PASS] 2 Tests             41s  9 run, 0 failed, 0 errors, 0 skipped
@@ -77,7 +77,7 @@ RESULT: FAIL at step 2  (log: target/local-check/step-2.log)
 - [ ] The exit code matches the result
 
 ## Evaluation (TQ-7)
-Before each stage submission, run cases L1 to L12 in `docs/testing/skill-evaluations.md` and record the results there.
+Before each stage submission, run cases L1 to L13 in `docs/testing/skill-evaluations.md` and record the results there.
 
 ## References
 - [[sdlc-workflow-requirements]]: the five local-check steps (SDLC section 3) and TQ-7

@@ -179,6 +179,19 @@ OVERRIDE_VARS="DB_URL TEST_DB_URL SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNA
 SPRING_DATASOURCE_JDBC_URL SPRING_DATASOURCE_HIKARI_JDBC_URL SPRING_FLYWAY_URL SPRING_FLYWAY_USER \
 SPRING_FLYWAY_PASSWORD SPRING_APPLICATION_JSON SPRING_CONFIG_LOCATION SPRING_CONFIG_ADDITIONAL_LOCATION \
 SPRING_CONFIG_IMPORT SPRING_PROFILES_ACTIVE SPRING_PROFILES_INCLUDE"
+# Options every JVM picks up automatically. The JVM prints them ("Picked up JAVA_TOOL_OPTIONS: ...")
+# and they can carry secrets, so they are never passed to a JVM this script starts and their
+# values are never printed.
+JVM_OPTION_VARS="JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS"
+
+# java_version_line: the "java version" / "openjdk version" line only, read with the JVM option
+# variables removed, so no other Java output can reach the report.
+java_version_line() {
+    (
+        for var in $JVM_OPTION_VARS; do unset "$var"; done
+        java -version 2>&1
+    ) | tr -d '\r' | grep -m1 -oE '(openjdk|java) version "[0-9][0-9._+-]*"'
+}
 
 # Credentials for the local container: the same defaults docker-compose.yml uses.
 LOCAL_DB_USER="${DB_USERNAME:-ledger}"
@@ -191,7 +204,7 @@ DB_PORT=""
 # are exported in a subshell (not passed as arguments), so no password appears in a command line.
 safe_env() {
     (
-        for var in $OVERRIDE_VARS; do unset "$var"; done
+        for var in $OVERRIDE_VARS $JVM_OPTION_VARS; do unset "$var"; done
         export DB_URL="$LOCAL_DB_URL" TEST_DB_URL="$LOCAL_TEST_DB_URL"
         export DB_USERNAME="$LOCAL_DB_USER" DB_PASSWORD="$LOCAL_DB_PASSWORD"
         exec "$@"
@@ -220,15 +233,23 @@ CURRENT_STEP=0
 start=$SECONDS
 problem=""
 ignored=""
-for var in $OVERRIDE_VARS; do
+for var in $OVERRIDE_VARS $JVM_OPTION_VARS; do
     if [ -n "${!var:-}" ]; then ignored="$ignored $var"; fi
 done
-java_major="$(java -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/')"
-if ! [[ "$java_major" =~ ^[0-9]+$ ]] || [ "$java_major" -lt 21 ]; then
-    problem="JDK 21 or newer not found (java -version: ${java_major:-none})"
-elif printf '%s %s %s %s' "${JAVA_TOOL_OPTIONS:-}" "${_JAVA_OPTIONS:-}" "${JDK_JAVA_OPTIONS:-}" "${MAVEN_OPTS:-}" \
-        | grep -qiE 'spring\.|datasource|flyway'; then
-    problem="JAVA_TOOL_OPTIONS/_JAVA_OPTIONS/JDK_JAVA_OPTIONS/MAVEN_OPTS set Spring or database options; unset them"
+# JVM and Maven options are checked before any Java runs. Only variable names are reported,
+# never their values.
+conflicting=""
+for var in $JVM_OPTION_VARS MAVEN_OPTS; do
+    if printf '%s' "${!var:-}" | grep -qiE 'spring\.|datasource|flyway'; then
+        conflicting="$conflicting $var"
+    fi
+done
+JAVA_VERSION="$(java_version_line)"
+java_major="$(printf '%s' "$JAVA_VERSION" | sed -E 's/.*version "([0-9]+).*/\1/')"
+if [ -n "$conflicting" ]; then
+    problem="Spring or database settings found in:$conflicting; unset them (values not shown)"
+elif ! [[ "$java_major" =~ ^[0-9]+$ ]] || [ "$java_major" -lt 21 ]; then
+    problem="JDK 21 or newer not found"
 elif ! docker_is_local; then
     problem="Docker does not point at the local engine (DOCKER_HOST or the docker context is remote)"
 elif ! docker info >"$LOG_DIR/step-0.log" 2>&1; then
@@ -349,8 +370,7 @@ fi
 trap - INT TERM
 cleanup
 
-java_line="$(java -version 2>&1 | head -1)"
-echo "local-check  $(date '+%Y-%m-%d %H:%M')  ($(uname -s), ${java_line})"
+echo "local-check  $(date '+%Y-%m-%d %H:%M')  ($(uname -s), ${JAVA_VERSION:-Java version unknown})"
 for i in 0 1 2 3 4; do
     result="${RESULTS[$i]:-SKIP}"
     if [ "$result" = "SKIP" ]; then
