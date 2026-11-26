@@ -1,4 +1,6 @@
-# CI. Runs on every PR and on every push to main.
+# CI. Runs on every push to any branch (TQ-5: tests on every push) and on every PR.
+# A push to a branch with an open PR therefore runs twice (push and pull_request); the PR run
+# also tests the merge with the base branch.
 # Stack: Java 21, Spring Boot 4.2, PostgreSQL 18 (docs/adr/ADR-001-technology-stack.md).
 
 name: CI
@@ -6,7 +8,6 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
 
 permissions:
   contents: read
