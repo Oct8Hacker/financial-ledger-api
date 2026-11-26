@@ -150,3 +150,4 @@ Negative control: the same tests against a version that uses a plain `SELECT` an
 - Cited by [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
 - Cited by [ADR-003](../../docs/adr/ADR-003-idempotency.md)
 - Cited by [ADR-001](../../docs/adr/ADR-001-technology-stack.md)
+- Cited by [ADR-002](../../docs/adr/ADR-002-concurrency.md)

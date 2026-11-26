@@ -178,8 +178,8 @@ Authorization failure returns 401. Unavailable checkpoint storage or database ac
 
 | Decision | Current reference | Follow-up |
 |---|---|---|
-| ADR-001 stack | [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31) | Team accepts, then cite merged ADR |
-| ADR-002 concurrency | Planned docs/adr/ADR-002-concurrency.md | P1 supplies ADR, ER review and sequences |
+| ADR-001 stack | [ADR-001](adr/ADR-001-technology-stack.md) (merged in PR #31) | Team acceptance |
+| ADR-002 concurrency | [ADR-002](adr/ADR-002-concurrency.md) (Proposed) | Team review; endorses the shared lock order and the 30 s lease |
 | ADR-003 idempotency | [ADR-003](adr/ADR-003-idempotency.md) (merged in PR #34) | P1/P2 confirm locks, lease and final acceptance |
 | ADR-004 tamper evidence | [Proposal](adr/ADR-004-tamper-evidence.md) | Team reviews checkpoint and concurrency decisions |
 

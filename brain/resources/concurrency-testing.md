@@ -120,3 +120,4 @@ Assert exact outcomes, not just "no error":
 
 - Related: [[stage-1-requirements]], [[database-locking]], [[idempotency-keys]], [[double-entry-bookkeeping]], [[acid-transactions]], [[representing-money]]
 - Cited by [ADR-001](../../docs/adr/ADR-001-technology-stack.md)
+- Cited by [ADR-002](../../docs/adr/ADR-002-concurrency.md)

@@ -103,3 +103,4 @@ Make the transfer fail on purpose after at least one wallet balance update and b
 - Related: [[stage-1-requirements]], [[double-entry-bookkeeping]], [[database-locking]], [[idempotency-keys]]
 
 - Cited by [Stage 2 design](../../docs/design.md)
+- Cited by [ADR-002](../../docs/adr/ADR-002-concurrency.md)
