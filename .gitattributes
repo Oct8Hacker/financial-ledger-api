@@ -8,3 +8,6 @@
 *.jpeg binary
 *.gif binary
 *.pdf binary
+
+# The Maven wrapper scripts: mvnw stays LF (covered above), mvnw.cmd needs Windows line endings.
+*.cmd text eol=crlf

@@ -27,10 +27,13 @@ README.md          ← project overview
 brain/             ← the team's second brain (Obsidian vault)
 skills/            ← agent skills (one folder per skill, each with SKILL.md)
 docs/              ← SRS, design docs, ADRs (docs/adr/), traceability matrix   [Stage 1–2]
-src/  tests/       ← code and tests                                            [after stack decision]
-.github/workflows/ ← CI: validates brain and skills, lint, secret scan; build/test after stack decision
+src/main/  src/test/  ← Java application code and its tests (Spring Boot, ADR-001)
+pom.xml  mvnw  .mvn/  ← Maven build and the Maven wrapper
+config/checkstyle/    ← Java lint rules
+docker-compose.yml    ← local PostgreSQL 18 for development and tests
+.github/workflows/ ← CI: validates brain and skills, lint, secret scan, Java build and tests
 scripts/           ← repo tooling (brain and skill validators)
-tests/             ← tests (currently: validator regression tests)
+tests/             ← validator regression tests (Python)
 ```
 
 **Before opening a PR**, run the same checks CI runs:
@@ -40,6 +43,8 @@ pip install -r scripts/requirements.txt
 python scripts/validate_skills.py
 python scripts/validate_brain.py
 python -m pytest -q tests
+docker compose up -d --wait db
+./mvnw verify
 ```
 
 ## 3. Ground rules (apply to humans and AI)

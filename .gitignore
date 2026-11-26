@@ -23,3 +23,12 @@ __pycache__/
 *.pyc
 .ruff_cache/
 .pytest_cache/
+
+# Java / Maven
+target/
+.mvn/wrapper/maven-wrapper.jar
+*.iml
+.classpath
+.project
+.settings/
+.factorypath
