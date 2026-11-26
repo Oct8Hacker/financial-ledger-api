@@ -6,7 +6,7 @@ Proposed
 
 - Date: 2026-11-26
 - Owner: coDEmaVEriCK06
-- Requirements: FR-1.8, FR-2.2 to FR-2.14, FR-3.3, IF-4, IF-7, IF-10, LD-6, LD-9, TQ-1, TQ-4, NFR-10, NFR-12, TBD-10
+- Requirements: FR-1.8, FR-2.2 to FR-2.14, FR-3.3, IF-4, IF-7, IF-10, LD-6, LD-9, TQ-1, TQ-4, NFR-10, NFR-12, TBD-10, TBD-12
 
 ## Context
 
@@ -23,7 +23,7 @@ The SRS (v1.0) already fixes the behaviour; this ADR decides how it is built (TB
 
 Left open by the SRS: how the key is claimed, how a key stuck `in_progress` after a crash is recovered, how the key and the payload are hashed, and how expired keys are removed ([Idempotency keys](../../brain/resources/idempotency-keys.md), Open questions).
 
-ADR-001 decides PostgreSQL 18 and Spring Boot 4.2, with money-moving `@Transactional` methods retried up to 3 times on deadlock, then 503 ([ADR-001](ADR-001-technology-stack.md)).
+ADR-001 decides PostgreSQL 18 and Spring Boot 4.2, with money-moving `@Transactional` methods retried on deadlock, 3 attempts in total, then 503 ([ADR-001](ADR-001-technology-stack.md)).
 
 **Decision drivers:** exactly one posting per key under any concurrency; no lost responses; no key that stays blocked forever; simple to test; follows the IETF Idempotency-Key draft where the SRS does not decide.
 
@@ -65,7 +65,7 @@ We will claim each `Idempotency-Key` in its own short transaction (a row keyed b
 | `response_location` | `text`, null | the `Location` header of a 201, so a replay returns it too |
 | `created_at`, `completed_at` | `timestamptz` | `created_at` drives expiry |
 
-`transactions` (owned by ADR-002 / the schema) gains `reference_id text UNIQUE` (deposits and transfers) and `request_fingerprint bytea`. Reversals have no `reference_id`.
+`transactions` (owned by [ADR-002](ADR-002-concurrency.md) / the schema) gains `reference_id text UNIQUE` (deposits and transfers) and `request_fingerprint bytea`. Reversals have no `reference_id`.
 
 The idempotency table is not ledger data, so the app role may `UPDATE` and `DELETE` it; the ledger stays append-only (FR-4.1, ADR-001).
 
@@ -81,12 +81,12 @@ The idempotency table is not ledger data, so the app role may `UPDATE` and `DELE
    - **no row** (the owner released its claim after a 5xx (step 6), or the expiry job removed it, between the insert and this read) → go back to step 2 and claim again. A missing row means no request owns the key and nothing committed under it, so this is safe. At most 3 claim attempts per request; if the row is still missing after the third, answer **503** (temporary failure, as for exhausted retries) so the client retries later with the same key. Not 409, which the SRS reserves for a key still in progress (FR-2.8).
 
    None of these changes the existing row (FR-2.8, FR-2.10).
-4. **Post** (the `@Retryable` `@Transactional` method from ADR-001, at PostgreSQL's default **Read Committed** level): lock the account rows (wallets, plus the funding account for deposits) in ascending ID order (ADR-002), then the chain head (ADR-004), then look up `reference_id` (section 6) and, only if it is new, check the business rules (balance, currency, wallet state), and only then insert the `transactions` row, the ledger entries and the balances. Finally, in the **same** transaction:
+4. **Post** (the `@Retryable` `@Transactional` method from ADR-001, at PostgreSQL's default **Read Committed** level): lock the account rows (wallets, plus the funding account for deposits) in ascending ID order ([ADR-002](ADR-002-concurrency.md)), then the chain head (ADR-004), then look up `reference_id` (section 6) and, only if it is new, check the business rules (balance, currency, wallet state), and only then insert the `transactions` row, the ledger entries and the balances. Finally, in the **same** transaction:
 
    `UPDATE idempotency_keys SET status = 'completed', response_status = ?, response_body = ?, response_location = ?, completed_at = now() WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'`
 
-   If this updates 0 rows, the claim was taken over (section 5): throw, so the whole posting rolls back. This is what keeps "only the owner stores the result" (FR-2.10). The request then re-reads the key row and answers exactly as in step 3 (if the row is gone, it claims again from step 2; the rolled-back posting left nothing behind): **409** while the new owner is still running, or the replay once it has completed. A takeover itself never produces a 5xx; the only server error on this path is the 503 from step 3 if the key row keeps disappearing. The takeover rollback is not counted as a deadlock retry.
-5. **Business rejection** (insufficient funds, currency mismatch, `reference_id` conflict, …): the same transaction stores the 422 as the `completed` response and posts nothing (FR-2.10).
+   If this updates 0 rows, the claim was taken over (section 5): throw a dedicated `ClaimLostException`, so the whole posting rolls back. It is not a `PessimisticLockingFailureException` or any other exception that the `@Retryable` retries, so a takeover is never retried and never turned into a 503. This is what keeps "only the owner stores the result" (FR-2.10). The request then re-reads the key row and answers exactly as in step 3 (if the row is gone, it claims again from step 2; the rolled-back posting left nothing behind): **409** while the new owner is still running, or the replay once it has completed. A takeover itself never produces a 5xx; the only server error on this path is the 503 from step 3 if the key row keeps disappearing.
+5. **Business rejection:** any 4xx decided inside the posting transaction, after validation, including **404** for an unknown wallet or funding account and every **422** business rule (insufficient funds, currency mismatch, `reference_id` conflict, …), is stored as the key's `completed` response with the guarded `UPDATE` from step 4, and the transaction commits. Nothing is posted (FR-2.10).
 6. **Server error** with a known rollback (an exception before commit, including the ADR-001 retries running out with 503): the posting transaction has rolled back, so a separate transaction deletes the claim row `WHERE key_hash = ? AND owner_token = ?`. The client may retry with the same key (FR-2.10). If the delete removes 0 rows, another request has already taken the claim over, and there is nothing to release. If the delete itself fails (for example, the database is down), the row stays `in_progress` with no money moved, and the lease expires as in step 7. Either way this meets FR-3.3: a failure leaves no ledger entries, no balance changes and no stored success response.
 7. **Unknown outcome** (the connection drops during `COMMIT`): do nothing. Because the ledger entries and `completed` commit together, either the row is `completed` (a retry replays it) or it is still `in_progress` with no money moved, and the lease expires.
 
@@ -98,7 +98,7 @@ The idempotency table is not ledger data, so the app role may `UPDATE` and `DELE
 - Only a request with the **same fingerprint** can take over. A different payload on a stale key still gets **409**, because the key is still `in_progress` (FR-2.8); the row is removed by the expiry job (section 7).
 - A slow original owner that wakes up later fails its guarded `UPDATE` in step 4 and rolls back, so the key never posts twice (FR-2.9).
 - **Correctness does not depend on the lease length.** Even if a lease expires while the original owner is still posting, the `owner_token` guard in step 4 lets only one of them commit. The lease only decides how long duplicates of a crashed request keep getting **409**, and how often a slow but healthy request is taken over and wasted.
-- Lease: **30 seconds**. To avoid taking over healthy requests, it should be longer than the worst-case posting time, which is 3 attempts times ADR-002's lock timeout; confirm the number with ADR-002.
+- Lease: **30 seconds**, a tuning choice. [ADR-002](ADR-002-concurrency.md)'s `lock_timeout` (2 s) and `statement_timeout` (5 s) bound each lock wait and each statement, not the whole request ([ADR-002](ADR-002-concurrency.md), section 4), so there is no hard worst-case posting time to size the lease against. Whether 30 s is long enough to avoid taking over healthy requests is checked in the load test (TBD-12). Correctness never depends on it, because the `owner_token` guard prevents a second commit.
 - All lease times use the database clock (`now()`), never the application's clock, so clock differences between app instances cannot shorten or stretch a lease.
 
 ### 6. `reference_id`
@@ -108,7 +108,7 @@ The idempotency table is not ledger data, so the app role may `UPDATE` and `DELE
   - Found, same `request_fingerprint` → store and return **200** with the original transaction; post nothing (FR-2.12).
   - Found, different fingerprint → store and return **422** `reference-id-reused` (FR-2.12).
 - Race: two different keys with the same `reference_id` cannot both pass the `SELECT`. ADR-004's single global chain-head lock is held until commit and the `SELECT` runs after it, so the second posting waits for the first to commit, and its `SELECT` (a fresh snapshot under Read Committed) then finds the committed original. If ADR-004 ever moves to more than one chain head, the unique index becomes the real guard again and this section must be revisited.
-- The `UNIQUE` index on `reference_id` stays as a safety net that should never fire in normal operation. If it ever does (unique violation, SQLState `23505`, Spring's `DuplicateKeyException`), the request rolls back and repeats the lookup once in a fresh transaction. This repeat is separate from ADR-001's deadlock retries.
+- The `UNIQUE` index on `reference_id` stays as a safety net that should never fire in normal operation. If it ever does (unique violation, SQLState `23505`, Spring's `DuplicateKeyException`), that is a bug: the request rolls back, the error is logged, and the API returns **500**, matching [ADR-002](ADR-002-concurrency.md) (section 2). It is not retried.
 - `GET /v1/transfers?reference_id=...` reads the same column (FR-2.14).
 
 ### 7. Expiry
@@ -137,8 +137,8 @@ The OpenAPI document (SE-7, NFR-12) lists them. It also documents the `Idempoten
 - Stuck keys clear themselves after 30 seconds for a retry with the same payload; no manual cleanup.
 - A stuck key retried with a **different** payload keeps getting **409** until the expiry job removes the row, which can take up to about 25 hours (FR-2.8 gives 409 for an in-progress key whatever its payload). Clients must not reuse a key for a new request, so this only affects misbehaving clients.
 - The idempotency table grows with traffic for 24 hours only; the hourly job keeps it small.
-- Lock order: the posting transaction touches the key row **last** (the guarded `UPDATE`), after the account rows (wallets, plus the funding account for deposits) in ascending ID order (ADR-002) and the chain head (ADR-004), and inserts the `transactions` row only after the head lock (section 6). The claim and takeover statements touch only the key row, so they cannot form a lock cycle with a posting transaction.
-- **Isolation level:** ADR-003 requires postings to run at Read Committed; the isolation level itself is decided by the concurrency ADR (ADR-002, TBD-9). The guarded `UPDATE` in step 4 relies on PostgreSQL re-checking its `WHERE` clause against the newest row version after a wait, so a takeover gives "0 rows" and a clean rollback. Under Repeatable Read, the same situation raises a serialization error (`40001`) instead, which would use up ADR-001's retries and return 503 ([Isolation levels](../../brain/resources/isolation-levels.md), [Database locking](../../brain/resources/database-locking.md)).
+- Lock order: the posting transaction touches the key row **last** (the guarded `UPDATE`), after the account rows (wallets, plus the funding account for deposits) in ascending ID order ([ADR-002](ADR-002-concurrency.md)) and the chain head (ADR-004), and inserts the `transactions` row only after the head lock (section 6). The claim and takeover statements touch only the key row, so they cannot form a lock cycle with a posting transaction.
+- **Isolation level:** ADR-003 requires postings to run at Read Committed; the isolation level itself is decided by the concurrency ADR ([ADR-002](ADR-002-concurrency.md), TBD-9). The guarded `UPDATE` in step 4 relies on PostgreSQL re-checking its `WHERE` clause against the newest row version after a wait, so a takeover gives "0 rows" and a clean rollback. Under Repeatable Read, the same situation raises a serialization error (`40001`) instead, which would use up ADR-001's retries and return 503 ([Isolation levels](../../brain/resources/isolation-levels.md), [Database locking](../../brain/resources/database-locking.md)).
 - `simulate-transfer` (SK-1.3) can show a retry with the same key replaying the stored 201.
 
 **Confirmation:** planned tests, not yet written or run.
@@ -159,7 +159,7 @@ The OpenAPI document (SE-7, NFR-12) lists them. It also documents the `Idempoten
 
 ### Open questions for the team
 
-1. Lease length (30 s proposed): confirm against ADR-002's lock timeout.
+1. Lease length (30 s proposed): [ADR-002](ADR-002-concurrency.md)'s 2 s `lock_timeout` and 5 s `statement_timeout` apply per wait and per statement, not per request ([ADR-002](ADR-002-concurrency.md), section 4), so they give no hard worst case. Check the 30 s against measured posting times in the load test (TBD-12). Correctness does not depend on it: the `owner_token` guard prevents a second commit.
 2. Should a replayed response carry a marker header (for example `Idempotent-Replayed: true`)? The IETF draft does not define one.
 3. Hourly cleanup, or every 15 minutes?
 
@@ -170,4 +170,5 @@ The OpenAPI document (SE-7, NFR-12) lists them. It also documents the `Idempoten
 - [Database locking](../../brain/resources/database-locking.md)
 - [Input validation and security](../../brain/resources/input-validation-security.md)
 - [ADR-001: Technology stack](ADR-001-technology-stack.md)
-- [SRS v1.0, docs/SRS_Final.pdf](../SRS_Final.pdf): FR-1.8, FR-2.2 to FR-2.14, FR-3.3, IF-4, IF-7, IF-10, LD-6, LD-9, TQ-1, TQ-4, NFR-10, NFR-12, TBD-9, TBD-10
+- [ADR-002: Concurrency control for money movements](ADR-002-concurrency.md)
+- [SRS v1.0, docs/SRS_Final.pdf](../SRS_Final.pdf): FR-1.8, FR-2.2 to FR-2.14, FR-3.3, IF-4, IF-7, IF-10, LD-6, LD-9, TQ-1, TQ-4, NFR-10, NFR-12, TBD-9, TBD-10, TBD-12
