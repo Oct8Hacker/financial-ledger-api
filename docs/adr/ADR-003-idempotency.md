@@ -77,14 +77,15 @@ The idempotency table is not ledger data, so the app role may `UPDATE` and `DELE
    - `completed` and same fingerprint → replay `response_status`, `response_body` and `response_location`, with the content type that matches the status (`application/json`, or `application/problem+json` for a stored 4xx) (FR-2.4);
    - `completed` and different fingerprint → **422** `idempotency-key-reused` (FR-2.5);
    - `in_progress` with an unexpired lease → **409** `idempotency-request-in-progress`, for any payload (FR-2.8);
-   - `in_progress` with an expired lease → stuck-key recovery (section 5).
+   - `in_progress` with an expired lease → stuck-key recovery (section 5);
+   - **no row** (the owner released its claim after a 5xx (step 6), or the expiry job removed it, between the insert and this read) → go back to step 2 and claim again. A missing row means no request owns the key and nothing committed under it, so this is safe. At most 3 claim attempts per request; if the row is still missing after the third, answer **503** (temporary failure, as for exhausted retries) so the client retries later with the same key. Not 409, which the SRS reserves for a key still in progress (FR-2.8).
 
    None of these changes the existing row (FR-2.8, FR-2.10).
-4. **Post** (the `@Retryable` `@Transactional` method from ADR-001, at PostgreSQL's default **Read Committed** level): lock the account rows (wallets, plus the funding account for deposits) in ascending ID order (ADR-002), then the chain head (ADR-004), then check business rules and `reference_id` (section 6), and only then insert the `transactions` row, the ledger entries and the balances. Finally, in the **same** transaction:
+4. **Post** (the `@Retryable` `@Transactional` method from ADR-001, at PostgreSQL's default **Read Committed** level): lock the account rows (wallets, plus the funding account for deposits) in ascending ID order (ADR-002), then the chain head (ADR-004), then look up `reference_id` (section 6) and, only if it is new, check the business rules (balance, currency, wallet state), and only then insert the `transactions` row, the ledger entries and the balances. Finally, in the **same** transaction:
 
    `UPDATE idempotency_keys SET status = 'completed', response_status = ?, response_body = ?, response_location = ?, completed_at = now() WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'`
 
-   If this updates 0 rows, the claim was taken over (section 5): throw, so the whole posting rolls back. This is what keeps "only the owner stores the result" (FR-2.10). The request then re-reads the key row and answers exactly as in step 3: **409** while the new owner is still running, or the replay once it has completed. A takeover never produces a 5xx, and this is not counted as a deadlock retry.
+   If this updates 0 rows, the claim was taken over (section 5): throw, so the whole posting rolls back. This is what keeps "only the owner stores the result" (FR-2.10). The request then re-reads the key row and answers exactly as in step 3 (if the row is gone, it claims again from step 2; the rolled-back posting left nothing behind): **409** while the new owner is still running, or the replay once it has completed. A takeover itself never produces a 5xx; the only server error on this path is the 503 from step 3 if the key row keeps disappearing. The takeover rollback is not counted as a deadlock retry.
 5. **Business rejection** (insufficient funds, currency mismatch, `reference_id` conflict, …): the same transaction stores the 422 as the `completed` response and posts nothing (FR-2.10).
 6. **Server error** with a known rollback (an exception before commit, including the ADR-001 retries running out with 503): the posting transaction has rolled back, so a separate transaction deletes the claim row `WHERE key_hash = ? AND owner_token = ?`. The client may retry with the same key (FR-2.10). If the delete removes 0 rows, another request has already taken the claim over, and there is nothing to release. If the delete itself fails (for example, the database is down), the row stays `in_progress` with no money moved, and the lease expires as in step 7. Either way this meets FR-3.3: a failure leaves no ledger entries, no balance changes and no stored success response.
 7. **Unknown outcome** (the connection drops during `COMMIT`): do nothing. Because the ledger entries and `completed` commit together, either the row is `completed` (a retry replays it) or it is still `in_progress` with no money moved, and the lease expires.
@@ -102,7 +103,7 @@ The idempotency table is not ledger data, so the app role may `UPDATE` and `DELE
 
 ### 6. `reference_id`
 
-- Inside the posting transaction, **after** the chain-head lock and before inserting anything: `SELECT ... FROM transactions WHERE reference_id = ?`. Inserting the `transactions` row only after the head lock matters: a unique index acts as a hidden lock. If one posting inserted a `reference_id` and then waited for the head, while the head holder inserted the same `reference_id`, the two would deadlock.
+- Inside the posting transaction, **after** the chain-head lock and before inserting anything: `SELECT ... FROM transactions WHERE reference_id = ?`. Inserting the `transactions` row only after the head lock matters: a unique index acts as a hidden lock. If one posting inserted a `reference_id` and then waited for the head, while the head holder inserted the same `reference_id`, the two would deadlock. The lookup runs **before** any business rule, so a replay of an existing transaction is never turned into a 422 because the sender's balance or wallets have changed since (FR-2.12).
   - Not found → post as normal.
   - Found, same `request_fingerprint` → store and return **200** with the original transaction; post nothing (FR-2.12).
   - Found, different fingerprint → store and return **422** `reference-id-reused` (FR-2.12).
@@ -144,13 +145,14 @@ The OpenAPI document (SE-7, NFR-12) lists them. It also documents the `Idempoten
 
 - Unit (TQ-1): key normalisation and hash (quoted, bare and uppercase forms give the same hash); fingerprint is stable for reordered fields and different spacing, and changes when any field changes; the key hash and the fingerprint of the same input differ.
 - Negative (TQ-4): missing key → 400; `not-a-uuid` → 400 with no database read; same key, different amount → 422 and the original record unchanged; same key, different source wallet → 422.
-- Concurrency (FR-2.8, FR-2.9): N requests with the same key at once → one 201, the rest 409, exactly one debit/credit pair.
+- Concurrency (FR-2.8, FR-2.9): hold the first request inside the posting transaction (test hook / latch, released well within the 30 s lease), send N duplicates with the same key → all N get 409 and the key row is unchanged; release → the first returns 201; a duplicate sent after that gets the replayed 201. Separately, N requests started together with no hold → each response is 201 or 409, every 201 body is identical, and exactly one debit/credit pair is posted.
 - Replay (FR-2.4): retry after a stored 201 → same body and status; retry after a stored 422 (insufficient funds) → same 422, even if funds have since arrived.
 - Lost response: commit a transfer, drop the response, retry with the same key → original transfer ID, one debit/credit pair.
 - Takeover: claim a key, stop before posting, wait past the lease, retry → it posts once; the original owner's late completion fails and rolls back, and the original request answers 409 or the replay, never a 5xx.
 - Replay headers: a replayed 201 has the same `Location` header and content type as the original.
 - 5xx release: force a failure inside the posting transaction → claim deleted, retry with the same key succeeds once.
-- `reference_id`: new key, same `reference_id` and payload → 200 with the original; different payload → 422; two new keys racing with one `reference_id` → one 201 and one 200, one posting.
+- Released claim: a duplicate's insert conflicts, then the owner fails and deletes its claim before the duplicate reads the row (forced with a test hook) → the duplicate claims again and posts once; never a 500 or a null-row error. Same for a row removed by the expiry job. If the row is forced missing on all 3 attempts → 503, nothing posted.
+- `reference_id`: new key, same `reference_id` and payload → 200 with the original; different payload → 422; two new keys racing with one `reference_id` → one 201 and one 200, one posting; new key, same `reference_id` and payload after the sender's balance has dropped below the amount → still 200 with the original, no 422.
 - Expiry: a row older than 24 hours is deleted by the job; a newer row is kept.
 
 **Revisit when:** callers get their own identity (keys would then be scoped per caller), or the 30-second lease proves too short or too long under load.
