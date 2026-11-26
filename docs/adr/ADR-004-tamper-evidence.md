@@ -10,7 +10,7 @@ Proposed
 - Prepared using the repository ADR template and brain-query Mode B.
 - Dependencies awaiting review: [ADR-001, PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31), ADR-002 concurrency and ADR-003 idempotency.
 - Requirements baseline: [SRS v1.0](../srs.md), merged in PR #35.
-- Idempotency coordination: [Proposed ADR-003, PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34), revision f587b2a.
+- Idempotency coordination: [Proposed ADR-003](ADR-003-idempotency.md), merged through PR #34.
 
 ## Context
 
@@ -134,4 +134,4 @@ P1/P2 must confirm locks and failure/retry interaction. The team must accept che
 - [Database locking](../../brain/resources/database-locking.md)
 - [ADR-001 proposal, PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31)
 - [SRS v1.0](../srs.md): the repository requirements baseline.
-- [Proposed ADR-003, PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34): claim, takeover, response fields and lock order.
+- [Proposed ADR-003](ADR-003-idempotency.md): claim, takeover, response fields and lock order.

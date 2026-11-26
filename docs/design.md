@@ -6,7 +6,7 @@ Status: Draft for team review. Owner: OmAghera (P4). Requirements: SE-2, SE-3, S
 
 The requirements baseline is [SRS v1.0](srs.md), merged in [PR #35](https://github.com/Oct8Hacker/financial-ledger-api/pull/35). The PDF is authoritative; this draft does not change its requirements.
 
-ADR-001 is Proposed in [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31). PR #32 proposes the application skeleton. Idempotency flow and fields follow the Proposed [ADR-003 in PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34), revision f587b2a, subject to P1/P2 review. ADR-004 remains Proposed.
+ADR-001 is Proposed in [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31). PR #32 proposes the application skeleton. Idempotency flow and fields follow the Proposed [ADR-003](adr/ADR-003-idempotency.md), merged through PR #34, subject to P1/P2 review. ADR-004 remains Proposed.
 
 ## Architecture and components
 
@@ -180,7 +180,7 @@ Authorization failure returns 401. Unavailable checkpoint storage or database ac
 |---|---|---|
 | ADR-001 stack | [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31) | Team accepts, then cite merged ADR |
 | ADR-002 concurrency | Planned docs/adr/ADR-002-concurrency.md | P1 supplies ADR, ER review and sequences |
-| ADR-003 idempotency | [PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34) | P1/P2 confirm locks, lease and final acceptance |
+| ADR-003 idempotency | [ADR-003](adr/ADR-003-idempotency.md) (merged in PR #34) | P1/P2 confirm locks, lease and final acceptance |
 | ADR-004 tamper evidence | [Proposal](adr/ADR-004-tamper-evidence.md) | Team reviews checkpoint and concurrency decisions |
 
 Planned paths are plain text until their files exist. Stage 2 completion needs owner-reviewed diagrams, ADR decisions and local-check with evaluations. Write stage-2-review at that checkpoint.
