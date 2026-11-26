@@ -6,7 +6,7 @@ Status: Draft for team review. Owner: OmAghera (P4). Requirements: SE-2, SE-3, S
 
 The requirements baseline is [SRS v1.0](srs.md), merged in [PR #35](https://github.com/Oct8Hacker/financial-ledger-api/pull/35). The PDF is authoritative; this draft does not change its requirements.
 
-ADR-001 is Proposed in [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31). PR #32 proposes the application skeleton. Idempotency flow and fields follow the Proposed [ADR-003 in PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34), revision f587b2a, subject to P1/P2 review. ADR-004 remains Proposed.
+ADR-001 is Proposed in [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31). PR #32 proposes the application skeleton. Idempotency flow and fields follow the Proposed [ADR-003](adr/ADR-003-idempotency.md), merged through PR #34, subject to P1/P2 review. ADR-004 remains Proposed.
 
 ## Architecture and components
 
@@ -149,7 +149,7 @@ sequenceDiagram
 
 An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's proposed stuck-key recovery rules, not changes to the SRS.
 
-The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. Business rejection commits a completed 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). A database failure rolls back; only a known rollback permits guarded claim release. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
+The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. If the key row is gone on any re-read, return to the claim step, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503, not 409 (ADR-003 section 4). Business rejection commits a completed 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). A database failure rolls back; only a known rollback permits guarded claim release. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
 
 This sequence describes keyed deposits and transfers. Reversals use the same account/head lock order and atomic ledger writes without an idempotency-key claim; P1 supplies the reversal eligibility and retry sequence. P1/P2 must confirm timeout and lease bounds.
 
@@ -180,7 +180,7 @@ Authorization failure returns 401. Unavailable checkpoint storage or database ac
 |---|---|---|
 | ADR-001 stack | [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31) | Team accepts, then cite merged ADR |
 | ADR-002 concurrency | Planned docs/adr/ADR-002-concurrency.md | P1 supplies ADR, ER review and sequences |
-| ADR-003 idempotency | [PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34) | P1/P2 confirm locks, lease and final acceptance |
+| ADR-003 idempotency | [ADR-003](adr/ADR-003-idempotency.md) (merged in PR #34) | P1/P2 confirm locks, lease and final acceptance |
 | ADR-004 tamper evidence | [Proposal](adr/ADR-004-tamper-evidence.md) | Team reviews checkpoint and concurrency decisions |
 
 Planned paths are plain text until their files exist. Stage 2 completion needs owner-reviewed diagrams, ADR decisions and local-check with evaluations. Write stage-2-review at that checkpoint.
@@ -197,3 +197,6 @@ After PR #31 merges, run brain-refine on spring-boot-for-the-ledger, move it to 
 - [Idempotency keys](../brain/resources/idempotency-keys.md)
 - [Reconciliation](../brain/resources/reconciliation.md)
 - [Ledger hash chain](../brain/resources/ledger-hash-chain.md)
+
+- [ADR-003: Idempotency keys and reference IDs](adr/ADR-003-idempotency.md)
+- [ADR-004: Tamper evidence](adr/ADR-004-tamper-evidence.md)

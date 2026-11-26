@@ -8,9 +8,9 @@ Proposed
 - Owner: OmAghera (P4)
 - Requirements: FR-3.5, FR-4.1, FR-4.8, FR-5.5 to FR-5.10, LD-5, LD-7, NFR-3, NFR-8, TQ-1, TBD-11
 - Prepared using the repository ADR template and brain-query Mode B.
-- Dependencies awaiting review: [ADR-001, PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31), ADR-002 concurrency and ADR-003 idempotency.
+- Dependencies awaiting review: [ADR-001, PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31), ADR-002 concurrency and [ADR-003 idempotency](ADR-003-idempotency.md).
 - Requirements baseline: [SRS v1.0](../srs.md), merged in PR #35.
-- Idempotency coordination: [Proposed ADR-003, PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34), revision f587b2a.
+- Idempotency coordination: [Proposed ADR-003](ADR-003-idempotency.md), merged through PR #34.
 
 ## Context
 
@@ -59,7 +59,7 @@ Postings run at **Read Committed**, aligned with proposed ADR-003. After locking
 
 A business rejection stores the completed 422 under the owner-token guard and commits without transaction rows, entries, balance changes or head advancement (FR-2.10). A same-fingerprint reference replay similarly commits the completed 200 without posting.
 
-Proposed ADR-003 uses a final owner_token-guarded update. If it affects zero rows, roll back the entire posting, including the head. The 30-second lease remains P2's proposal for review against P1's timeout/retry bounds. Lease expiry alone cannot authorize two commits.
+Proposed ADR-003 uses a final owner_token-guarded update. If it affects zero rows, roll back the entire posting, including the head. Re-read the key using ADR-003 section 4: a live owner yields 409 and a completed key follows the replay rules. If the row is gone, claim again, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503. The failed posting remains rolled back. The 30-second lease remains P2's proposal for review against P1's timeout/retry bounds. Lease expiry alone cannot authorize two commits.
 
 P1 must review original-transfer locks, uniqueness checks and implicit foreign-key locks before endorsing a universal order. Integration tests must exercise these paths and retry recovery. This order is a coordination proposal, not recorded team agreement.
 
@@ -134,4 +134,4 @@ P1/P2 must confirm locks and failure/retry interaction. The team must accept che
 - [Database locking](../../brain/resources/database-locking.md)
 - [ADR-001 proposal, PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31)
 - [SRS v1.0](../srs.md): the repository requirements baseline.
-- [Proposed ADR-003, PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34): claim, takeover, response fields and lock order.
+- [Proposed ADR-003](ADR-003-idempotency.md): claim, takeover, response fields and lock order.
