@@ -3,7 +3,7 @@ title: "ACID transactions"
 type: research
 author: coDEmaVEriCK06
 created: "2026-11-05"
-updated: 2026-11-25
+updated: 2026-11-26
 tags: [stage-1, research, transactions, postgresql]
 requirements: [FR-1, FR-3, TQ-2]
 sources:
@@ -102,4 +102,4 @@ Make the transfer fail on purpose after at least one wallet balance update and b
 
 - Related: [[stage-1-requirements]], [[double-entry-bookkeeping]], [[database-locking]], [[idempotency-keys]]
 
-- Cited by Stage 2 design: docs/design.md
+- Cited by [Stage 2 design](../../docs/design.md)

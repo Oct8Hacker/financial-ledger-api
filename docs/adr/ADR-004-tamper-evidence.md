@@ -9,7 +9,8 @@ Proposed
 - Requirements: FR-3.5, FR-4.1, FR-4.8, FR-5.5 to FR-5.10, LD-5, LD-7, NFR-3, NFR-8, TQ-1, TBD-11
 - Prepared using the repository ADR template and brain-query Mode B.
 - Dependencies awaiting review: [ADR-001, PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31), ADR-002 concurrency and ADR-003 idempotency.
-- SRS source record: [P4 design document](../design.md#source-baseline).
+- Requirements baseline: [SRS v1.0](../srs.md), merged in PR #35.
+- Idempotency coordination: [Proposed ADR-003, PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34), revision f587b2a.
 
 ## Context
 
@@ -25,6 +26,8 @@ The four brain notes under References support HMAC chaining, independent anchors
 
 ## Decision
 
+We will use one HMAC-SHA256 ledger chain with atomic head locking and independently retained checkpoints because this provides a deterministic posting order and detects changes without modifying the immutable ledger.
+
 ### Hash and canonical representation
 
 Use HMAC-SHA256 with a full 32-byte output.
@@ -34,14 +37,15 @@ Use HMAC-SHA256 with a full 32-byte output.
 
 **ASSUMPTION:** This exact format is the proposed resolution of the serialization question in the hash-chain note.
 
-The second field is the key ID, fixed at 1. Version and key ID are persisted and authenticated. Unknown versions or key IDs are invalid entry metadata and fail the chain check.
+The literal v1 maps to persisted format_version = 1. The second field is the key ID, fixed at 1. Version and key ID are persisted and authenticated. Unknown versions or key IDs are invalid entry metadata and fail the chain check.
 
 - Positive integers use ASCII digits without a sign, whitespace or leading zero. Amounts are exact minor units.
 - UUIDs use lowercase canonical form. Account type is wallet or funding, direction is D or C, and currency is INR or USD.
-- Timestamps use UTC, exactly six fractional digits and a final Z. Normalize to persisted precision before hashing.
+- Timestamps use UTC, exactly six fractional digits and a final Z. The application assigns ledger created_at, truncates it to microseconds, and uses that same value for persistence and hashing; do not use DEFAULT now() for this field. This does not change ADR-003's database-clock lease timestamps.
 - Hashes are binary 32-byte values. The first predecessor is 32 zero bytes.
 - No newline, BOM or trailing separator is present. No field accepts the delimiter.
-- SRS ledger-entry contents are covered. Transaction metadata such as reference_id and reversal linkage retain separate integrity constraints.
+- Currency and account_type are read from the referenced ACCOUNT, are immutable at creation, and must agree with its wallet/funding specialization.
+- SRS ledger-entry contents are covered. **ASSUMPTION:** Keep transaction metadata (type, reference_id, original_transfer_id and request_fingerprint) outside v1 canonical_entry. Foreign-key/unique constraints and transaction reconciliation check consistency, but do not cryptographically authenticate those fields against privileged edits. Expanding the MAC to cover transaction metadata is deferred to a separately versioned format; the team must review this explicit detection limit.
 
 Schema decisions add unique positive chain_seq, non-null fields, supported version/key constraints and 32-byte hash constraints.
 
@@ -51,11 +55,15 @@ Initialize one chain_head row with last_seq = 0 and last_hash = 32 zero bytes. E
 
 **ASSUMPTION:** Proposed shared order for ADR-002/003 is affected account rows in ascending UUID order, then the chain head, then the final guarded idempotency update where applicable. Include funding accounts on deposits. Separate claim/takeover transactions touch only their key row and commit before acquiring account locks. Reversals enforce one reversal per original atomically.
 
-The supplied P2 draft uses a final owner_token-guarded update. If it affects zero rows, roll back the entire posting, including the head. The 30-second lease remains P2's proposal for review against P1's timeout/retry bounds. Lease expiry alone cannot authorize two commits.
+Postings run at **Read Committed**, aligned with proposed ADR-003. After locking affected accounts and then the head, check the existing reference and business rules; insert the transaction row only after acquiring the head. This avoids the unique reference index creating a lock cycle with the head. Under Repeatable Read, a row changed while waiting can raise 40001 instead of returning its latest committed version. Reconciliation still uses read-only Repeatable Read.
+
+A business rejection stores the completed 422 under the owner-token guard and commits without transaction rows, entries, balance changes or head advancement (FR-2.10). A same-fingerprint reference replay similarly commits the completed 200 without posting.
+
+Proposed ADR-003 uses a final owner_token-guarded update. If it affects zero rows, roll back the entire posting, including the head. The 30-second lease remains P2's proposal for review against P1's timeout/retry bounds. Lease expiry alone cannot authorize two commits.
 
 P1 must review original-transfer locks, uniqueness checks and implicit foreign-key locks before endorsing a universal order. Integration tests must exercise these paths and retry recovery. This order is a coordination proposal, not recorded team agreement.
 
-Only chain_head is mutable by the posting role. Ledger entries lack UPDATE, DELETE and TRUNCATE privileges, including through inherited roles. Verification recomputes the chain and checks the cached head.
+The posting role has INSERT/SELECT only on ledger entries and transactions: no UPDATE, DELETE or TRUNCATE, including through inherited roles. UPDATE is restricted to chain_head, the stored_balance column of accounts (column-level grant), and idempotency rows. Account identity, currency, type and creation time cannot be updated. Idempotency rows are not ledger history: the claim/recovery and expiry paths also need scoped INSERT/SELECT/DELETE privileges as proposed by ADR-003. The application role must not own ledger tables or inherit owner/DDL privileges. Verification recomputes the chain and checks the cached head.
 
 ### Key lifecycle
 
@@ -67,7 +75,7 @@ Retain the same protected key for the lifetime of persisted v1 data. A fresh tes
 
 **ASSUMPTION:** Choose an operator-managed append-only checkpoint directory outside the database, with a separate writer identity. The API and database service identities cannot write or remove checkpoints. The API can read them. Logs and same-database rows may hold diagnostic copies. Verification uses the independently retained files.
 
-The writer reads the latest committed ledger tip on the primary in one read-only transaction and records chain_seq, entry_id, entry_hash and recorded_at. Publish each immutable complete record atomically and preserve earlier records. The writer has read-only ledger access and exclusive checkpoint publication access. Its host administrator remains inside the trust boundary.
+The writer captures the previous independently retained checkpoint, then reads the primary in one read-only Repeatable Read transaction. It checks that anchor against the database and verifies sequence continuity, predecessor links and every HMAC from that anchor through the committed tip (from genesis on first publication). A missing anchor, mismatched hash or invalid suffix aborts publication and alerts the operator; never anchor an unverified tip. The writer requires protected access to the verification key, never database write access. After verification it records chain_seq, entry_id, entry_hash and recorded_at. Publish each immutable complete record atomically and preserve earlier records. The writer has read-only ledger access and exclusive checkpoint publication access. Retained files must have enforced immutable retention (or be held on independently administered off-host storage); ordinary append-only naming is insufficient. The publisher can create new records but cannot overwrite/delete retained ones. Its host administrator and key access remain inside the trust boundary.
 
 Initialize a retained genesis checkpoint with sequence zero, null entry ID and zero hash. Attempt a checkpoint every five minutes and on operator request, after a tip has committed. Skip duplicate tips. Failed publication alerts the operator and retains the previous checkpoint. Five minutes is a scheduling target. Downtime can leave a longer unanchored interval. Report the latest successful checkpoint time.
 
@@ -94,7 +102,7 @@ To exercise the SRS unanchored-tail limit, delete the tail AND rewind the mutabl
 
 ## Consequences
 
-An ordinary two-entry money movement needs two HMAC calculations, one per entry. The global head serializes the append portion. Reconciliation scans entries and captured checkpoints. NFR-3's five-second target must be measured on 100,000 entries including I/O and serialization. No benchmark has been run.
+An ordinary two-entry money movement needs two HMAC calculations, one per entry. The global head serializes every posting from head-lock acquisition through commit, including reference/business checks, transaction insertion, HMAC work, balance changes and final idempotency completion. Disjoint wallets can do validation and acquire account locks in parallel, but cannot finish this protected portion in parallel. This narrows ADR-001's different-wallet parallelism claim and creates a throughput bottleneck to measure. Reconciliation scans entries and captured checkpoints. NFR-3's five-second target must be measured on 100,000 entries including I/O and serialization. No benchmark has been run.
 
 The checkpoint writer adds deployment permissions, retention and recovery work. Storage failure is visible to reconciliation. A host takeover able to alter keys and independent anchors is outside this protection boundary.
 
@@ -105,6 +113,8 @@ The checkpoint writer adds deployment permissions, retention and recovery work. 
 - Empty genesis chain passes. Inaccessible or malformed checkpoint storage yields 503.
 - Unanchored-tail deletion with and without rewinding the head exercises undetectable truncation and head_mismatch respectively.
 - Concurrent deposits/transfers/reversals produce unique gap-free sequences. Failure before commit restores entries, balances and head.
+- Rejected insufficient-funds request commits a completed 422; fund the wallet and retry the same key to confirm the same rejection, with no new entries.
+- Checkpoint writer refuses a corrupted suffix or missing previous anchor and leaves retained checkpoints unchanged.
 - Stale idempotency ownership makes final completion fail and rolls back the posting and head.
 - A checkpoint published during a scan causes no false mismatch. All database checks use one snapshot.
 - Validate keys, privileges, protected checkpoint permissions and secret-free logs.
@@ -123,4 +133,5 @@ P1/P2 must confirm locks and failure/retry interaction. The team must accept che
 - [Reconciliation](../../brain/resources/reconciliation.md)
 - [Database locking](../../brain/resources/database-locking.md)
 - [ADR-001 proposal, PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31)
-- SRS v1.0 and P2/P4 drafts identified in the design source baseline.
+- [SRS v1.0](../srs.md): the repository requirements baseline.
+- [Proposed ADR-003, PR #34](https://github.com/Oct8Hacker/financial-ledger-api/pull/34): claim, takeover, response fields and lock order.

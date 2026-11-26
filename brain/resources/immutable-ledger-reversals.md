@@ -3,7 +3,7 @@ title: Immutable ledger and reversals
 type: research
 author: OmAghera
 created: 2026-11-03
-updated: 2026-11-25
+updated: 2026-11-26
 tags: [ledger, reversals, audit-trail]
 requirements: [FR-4]
 sources:
@@ -57,5 +57,5 @@ status: draft
 - [[stage-1-requirements]] — Stage 1 requirements work.
 - Tracking issue: #8
 
-- Cited by Stage 2 design: docs/design.md
-- Cited by ADR-004: docs/adr/ADR-004-tamper-evidence.md
+- Cited by [Stage 2 design](../../docs/design.md)
+- Cited by [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
