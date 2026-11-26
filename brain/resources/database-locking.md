@@ -3,7 +3,7 @@ title: "Database locking & concurrency control"
 type: research
 author: coDEmaVEriCK06
 created: "2026-11-03"
-updated: 2026-11-26
+updated: "2026-11-26"
 tags: [stage-1, research, concurrency, sqlite, postgresql]
 requirements: [FR-3]
 sources:
@@ -148,3 +148,4 @@ Negative control: the same tests against a version that uses a plain `SELECT` an
 
 - Cited by [Stage 2 design](../../docs/design.md)
 - Cited by [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
+- Cited by [ADR-003](../../docs/adr/ADR-003-idempotency.md)
