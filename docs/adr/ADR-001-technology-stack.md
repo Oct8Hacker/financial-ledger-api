@@ -10,7 +10,7 @@ Proposed
 
 ## Context
 
-The SRS (v1.0) fixes what the system must do, but not what it is built with (TBD-8). Every later ADR (concurrency, idempotency, tamper evidence) and the first local-check skill depend on this choice.
+The final SRS (v1.0, `docs/SRS_Final.pdf`) fixes what the system must do, but not what it is built with (TBD-8). Every later ADR (concurrency, idempotency, tamper evidence) and the first local-check skill depend on this choice.
 
 What the stack must support:
 
@@ -59,9 +59,12 @@ Python + FastAPI is not chosen because the team prefers Java and Spring's transa
   - `includes = PessimisticLockingFailureException.class`, `maxRetries = 2` (3 attempts in total), a short delay with jitter and a multiplier.
   - Spring always applies the retry **outside** the transaction, so every attempt runs in a fresh transaction. The method must be the outermost transaction (called from the controller, not from inside another transaction), otherwise the retry would wrap a transaction it cannot restart.
   - The idempotency key is claimed in its own earlier transaction (claim-first) and is not retried; only the posting transaction, which also stores the response, is retried ([Idempotency keys](../../brain/resources/idempotency-keys.md)). ADR-003 records the details.
-  - After the last attempt fails, the API returns **503** problem details and the client retries later with the same `Idempotency-Key` (SRS status summary).
+  - After the last attempt fails, the API returns **503** problem details and the client retries later with the same `Idempotency-Key` (final SRS, status code summary).
   - Tests: one integration test forces a real deadlock (two connections locking the same two rows in opposite order) and checks that the exception is `PessimisticLockingFailureException` with SQLState `40P01`; another injects one deadlock into a transfer and checks that it posts exactly once.
-- **Transaction traps.** `@Transactional` only works on calls from outside the bean, and by default it rolls back only on unchecked exceptions. Money-moving service methods are called from controllers (never from the same class), and business rejections are unchecked exceptions or listed in `rollbackFor` ([Spring Boot for the ledger](../../brain/inbox/spring-boot-for-the-ledger.md)).
+- **Transaction traps.** `@Transactional` only works on calls from outside the bean, and by default it rolls back on unchecked exceptions and commits on checked ones ([Spring Boot for the ledger](../../brain/inbox/spring-boot-for-the-ledger.md)). So money-moving service methods are called from controllers (never from the same class), and the two kinds of failure are kept apart:
+  - **Business rejections are a normal outcome, not an exception.** After the locks are taken, a rule that fails (insufficient funds, currency mismatch, a reused `reference_id`, …) makes the posting method write no ledger entries, store the 422 as the key's `completed` response with the owner-guarded update from ADR-003, and **return** a rejection result. The transaction commits, so the stored rejection survives and a retry replays it (FR-2.10). Only after the commit does the controller turn that result into the 422 problem details.
+  - **Everything else throws.** Unexpected errors, a failed guarded update (the claim was taken over) and database failures are unchecked exceptions, so the whole posting, including any stored response, rolls back (FR-3.3). Money-moving methods also declare `rollbackFor = Exception.class`, so a checked exception can never commit a half-finished posting.
+  - Ownership fencing is unchanged: the rejection is stored by the same `WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'` update as a success; if it updates 0 rows the method throws and nothing commits.
 - **Strict JSON amounts: `100.5` is never turned into `100`.** Spring Boot 4 uses Jackson 3, and by default Jackson 3 **truncates** `100.5` to `100` (`ACCEPT_FLOAT_AS_INT` is on) and converts the string `"100"` into a number (`ALLOW_COERCION_OF_SCALARS` is on). Both would break IF-2. The app's JSON mapper therefore:
   - disables `ACCEPT_FLOAT_AS_INT`, so a decimal amount fails instead of being truncated (turning off scalar coercion alone does not stop this);
   - sets the coercion for integer fields to fail for string and float input;
@@ -73,12 +76,12 @@ Python + FastAPI is not chosen because the team prefers Java and Spring's transa
   - unknown fields and missing required fields → **422**. Jackson 3 ignores unknown fields by default (`FAIL_ON_UNKNOWN_PROPERTIES` is off), so the app turns it back on (TQ-4, [Input validation and security](../../brain/resources/input-validation-security.md));
   - malformed JSON, or a wrong type in any field other than `amount` → **400**.
 - The app's database role must not own the ledger tables, otherwise it could grant itself `UPDATE`/`DELETE` again. Flyway runs as the owner role; the app runs as a separate role with `INSERT`/`SELECT` only on the ledger.
-- Every member needs JDK 21, Maven and Docker, with PostgreSQL 18.
+- Every member needs JDK 21 or newer and Docker; the Maven wrapper downloads Maven, and Docker Compose runs PostgreSQL 18.
 - CI keeps the Python jobs for the brain and skill validators, and adds a Java job: `mvn verify` with Checkstyle and the tests against a PostgreSQL 18 service container with a `pg_isready` health check. Flyway applies the schema when the app starts ([CI with GitHub Actions](../../brain/resources/github-actions-ci.md)).
 - Concurrency tests cannot use the "wrap each test in a transaction and roll back" approach (this includes Spring's `@Transactional` test rollback); they need a real fresh database or cleared tables ([SQLite vs PostgreSQL](../../brain/resources/sqlite-vs-postgresql.md), [Concurrency testing](../../brain/resources/concurrency-testing.md)).
 - Tests use JUnit 5; tagging each test with the requirement it proves uses JUnit tags instead of the pytest markers proposed in [Concurrency testing](../../brain/resources/concurrency-testing.md).
 
-**Confirmation:** the skeleton app starts against PostgreSQL 18 in CI with Flyway migrations applied; `GET /v1/health` runs a read-only query (TBD-6); the OpenAPI document is generated; a test shows the app role gets a permission error on `UPDATE`/`DELETE` of a ledger row; tests show every IF-2 example amount and an unknown field each get 422, and malformed JSON gets 400; the deadlock tests above pass.
+**Confirmation:** the skeleton app starts against PostgreSQL 18 in CI with Flyway migrations applied; `GET /v1/health` runs a read-only query (TBD-6); the OpenAPI document is generated; a test shows the app role gets a permission error on `UPDATE`/`DELETE` of a ledger row; tests show every IF-2 example amount and an unknown field each get 422, and malformed JSON gets 400; the deadlock tests above pass; and a stored rejection is replayed: reject a transfer for insufficient funds, fund the wallet, retry with the original key and payload, and expect the original 422 with no transfer posted (FR-2.10).
 
 **Revisit when:** members cannot run Docker or a JDK reliably, the course requires SQLite, Spring's validation or error handling cannot meet IF-1 to IF-10, or Flyway adds PostgreSQL 19 support (move up then).
 
@@ -93,4 +96,6 @@ Python + FastAPI is not chosen because the team prefers Java and Spring's transa
 - [Input validation and security](../../brain/resources/input-validation-security.md)
 - [Representing money](../../brain/resources/representing-money.md)
 - [Idempotency keys](../../brain/resources/idempotency-keys.md)
-- SRS v1.0, `docs/srs.tex`: FR-2, FR-3, FR-4, IF-1 to IF-10, TQ-4, TQ-5, TQ-6, SE-6, SE-7, TBD-6, TBD-8
+- [ADR-003: Idempotency keys and reference IDs](ADR-003-idempotency.md)
+- [Final SRS v1.0](../SRS_Final.pdf) (entry point: [docs/srs.md](../srs.md)): FR-2, FR-2.10, FR-3, FR-3.3, FR-4, IF-1 to IF-10, TQ-4, TQ-5, TQ-6, SE-6, SE-7, TBD-6, TBD-8
+- Spring Framework: [Rolling back a declarative transaction](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html)
