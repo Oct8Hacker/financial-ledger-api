@@ -177,3 +177,4 @@ Proposed by Oct8Hacker after reviewing the sources. These are team decisions, no
 
 - Cited by [Stage 2 design](../../docs/design.md)
 - Cited by [ADR-003](../../docs/adr/ADR-003-idempotency.md)
+- Cited by [ADR-001](../../docs/adr/ADR-001-technology-stack.md)

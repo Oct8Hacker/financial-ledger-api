@@ -113,3 +113,4 @@ Fallback: all database access goes through one storage interface (SE-6), so the 
 ## Links
 
 - Related: [[stage-1-requirements]], [[database-locking]], [[immutable-ledger-reversals]], [[representing-money]], [[acid-transactions]]
+- Cited by [ADR-001](../../docs/adr/ADR-001-technology-stack.md)
