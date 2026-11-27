@@ -35,7 +35,7 @@ The project brief strongly encourages SQLite; the professor has confirmed that P
 
 *Language and framework*
 
-1. **Java + Spring Boot:** declarative transactions (`@Transactional`), plain SQL through `JdbcClient`, Flyway migrations on startup, and built-in RFC 9457 `ProblemDetail` support ([Spring Boot for the ledger](../../brain/inbox/spring-boot-for-the-ledger.md)); MockMvc for controller tests ([Testing pyramid](../../brain/resources/testing-pyramid.md)). More verbose than the alternatives.
+1. **Java + Spring Boot:** declarative transactions (`@Transactional`), plain SQL through `JdbcClient`, Flyway migrations on startup, and built-in RFC 9457 `ProblemDetail` support ([Spring Boot for the ledger](../../brain/resources/spring-boot-for-the-ledger.md)); MockMvc for controller tests ([Testing pyramid](../../brain/resources/testing-pyramid.md)). More verbose than the alternatives.
 2. **Python + FastAPI:** OpenAPI and validation from type hints, and the repository's tooling already uses Python 3.12 ([CI with GitHub Actions](../../brain/resources/github-actions-ci.md)). Less built-in transaction support.
 3. **Node.js (Express/NestJS):** quick to start, but JSON numbers are floats in JavaScript, which works against C-1.
 
@@ -43,8 +43,8 @@ The project brief strongly encourages SQLite; the professor has confirmed that P
 
 We will build the API with **Java 21, Spring Boot 4.2 and PostgreSQL 18**:
 
-- **PostgreSQL 18** (18.7 is the current minor; supported until November 2030), pinned to the same major version in `docker-compose.yml` and CI. PostgreSQL 19 came out on 2026-11-19 but is not yet on Flyway's supported list, so we stay on 18 for now ([Spring Boot for the ledger](../../brain/inbox/spring-boot-for-the-ledger.md)). PostgreSQL locks individual rows, which fits FR-3, and it can revoke `UPDATE`/`DELETE` rights on the ledger, which gives FR-4 a stronger guarantee than triggers alone ([SQLite vs PostgreSQL](../../brain/resources/sqlite-vs-postgresql.md)).
-- **Java 21 (LTS) and Spring Boot 4.2**, the current Spring Boot release, which supports Java 17 to 27. Spring Boot 3.x is the previous generation, so we start on 4.x. `@Transactional` gives one clear transaction boundary per money movement, and `ProblemDetail` gives RFC 9457 errors (IF-10) ([Spring Boot for the ledger](../../brain/inbox/spring-boot-for-the-ledger.md)).
+- **PostgreSQL 18** (18.7 is the current minor; supported until November 2030), pinned to the same major version in `docker-compose.yml` and CI. PostgreSQL 19 came out on 2026-11-19 but is not yet on Flyway's supported list, so we stay on 18 for now ([Spring Boot for the ledger](../../brain/resources/spring-boot-for-the-ledger.md)). PostgreSQL locks individual rows, which fits FR-3, and it can revoke `UPDATE`/`DELETE` rights on the ledger, which gives FR-4 a stronger guarantee than triggers alone ([SQLite vs PostgreSQL](../../brain/resources/sqlite-vs-postgresql.md)).
+- **Java 21 (LTS) and Spring Boot 4.2**, the current Spring Boot release, which supports Java 17 to 27. Spring Boot 3.x is the previous generation, so we start on 4.x. `@Transactional` gives one clear transaction boundary per money movement, and `ProblemDetail` gives RFC 9457 errors (IF-10) ([Spring Boot for the ledger](../../brain/resources/spring-boot-for-the-ledger.md)).
 - **Database access through explicit SQL** with Spring's `JdbcClient` (or `JdbcTemplate`), not JPA/Hibernate, so every lock (`SELECT ... FOR UPDATE ... ORDER BY id`) and lock order stays visible in the code ([Database locking](../../brain/resources/database-locking.md)).
 - **Money as `long`** in minor units in Java and `BIGINT` in PostgreSQL; never `double` or `float` (C-1).
 - **Build:** Maven. **Migrations:** Flyway, with the `flyway-database-postgresql` module, migration files in `src/main/resources/db/migration`. **Lint:** Checkstyle in CI. **OpenAPI:** springdoc-openapi, using the release line that supports Spring Boot 4 (SE-7). **Tests:** JUnit 5 and MockMvc.
@@ -62,7 +62,7 @@ Python + FastAPI is not chosen because the team prefers Java and Spring's transa
   - The idempotency key is claimed in its own earlier transaction (claim-first) and is not retried; only the posting transaction, which also stores the response, is retried ([Idempotency keys](../../brain/resources/idempotency-keys.md)). ADR-003 records the details.
   - After the last attempt fails, the API returns **503** problem details and the client retries later with the same `Idempotency-Key` (final SRS, status code summary).
   - Tests: one integration test forces a real deadlock (two connections locking the same two rows in opposite order) and checks that the exception is `PessimisticLockingFailureException` with SQLState `40P01`; another injects one deadlock into a transfer and checks that it posts exactly once.
-- **Transaction traps.** `@Transactional` only works on calls from outside the bean, and by default it rolls back on unchecked exceptions and commits on checked ones ([Spring Boot for the ledger](../../brain/inbox/spring-boot-for-the-ledger.md)). So money-moving service methods are called from controllers (never from the same class), and the two kinds of failure are kept apart:
+- **Transaction traps.** `@Transactional` only works on calls from outside the bean, and by default it rolls back on unchecked exceptions and commits on checked ones ([Spring Boot for the ledger](../../brain/resources/spring-boot-for-the-ledger.md)). So money-moving service methods are called from controllers (never from the same class), and the two kinds of failure are kept apart:
   - **Business rejections are a normal outcome, not an exception.** After the locks are taken, a rule that fails (insufficient funds, currency mismatch, a reused `reference_id`, …) makes the posting method write no ledger entries, store the 422 as the key's `completed` response with the owner-guarded update from ADR-003, and **return** a rejection result. The transaction commits, so the stored rejection survives and a retry replays it (FR-2.10). Only after the commit does the controller turn that result into the 422 problem details.
   - **Everything else throws.** Unexpected errors, a failed guarded update (the claim was taken over) and database failures are unchecked exceptions, so the whole posting, including any stored response, rolls back (FR-3.3). Money-moving methods also declare `rollbackFor = Exception.class`, so a checked exception can never commit a half-finished posting.
   - Ownership fencing is unchanged: the rejection is stored by the same `WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'` update as a success; if it updates 0 rows the method throws and nothing commits.
@@ -71,7 +71,7 @@ Python + FastAPI is not chosen because the team prefers Java and Spring's transa
   - sets the coercion for integer fields to fail for string and float input;
   - maps the resulting parse error to **422** problem details.
 
-  Negative tests send the SRS's IF-2 examples (`0`, `-100`, `100000001`, `100.5`, `"100"`, `true`, `null`) plus `1e2` as amounts and expect 422 with nothing posted ([Spring Boot for the ledger](../../brain/inbox/spring-boot-for-the-ledger.md), [Representing money](../../brain/resources/representing-money.md)).
+  Negative tests send the SRS's IF-2 examples (`0`, `-100`, `100000001`, `100.5`, `"100"`, `true`, `null`) plus `1e2` as amounts and expect 422 with nothing posted ([Spring Boot for the ledger](../../brain/resources/spring-boot-for-the-ledger.md), [Representing money](../../brain/resources/representing-money.md)).
 - **Status codes follow the SRS exactly (IF-2, IF-4, IF-5, IF-10).** One `@ControllerAdvice` turns every error into problem details that list the bad fields as JSON Pointers, replacing Spring's defaults (a 400 for every validation failure):
   - any invalid `amount` (wrong type, `null`, decimal, zero, negative, over 100,000,000) → **422**;
   - unknown fields and missing required fields → **422**. Jackson 3 ignores unknown fields by default (`FAIL_ON_UNKNOWN_PROPERTIES` is off), so the app turns it back on (TQ-4, [Input validation and security](../../brain/resources/input-validation-security.md));
@@ -88,7 +88,7 @@ Python + FastAPI is not chosen because the team prefers Java and Spring's transa
 
 ## References
 
-- [Spring Boot for the ledger](../../brain/inbox/spring-boot-for-the-ledger.md)
+- [Spring Boot for the ledger](../../brain/resources/spring-boot-for-the-ledger.md)
 - [SQLite vs PostgreSQL](../../brain/resources/sqlite-vs-postgresql.md)
 - [Database locking](../../brain/resources/database-locking.md)
 - [CI with GitHub Actions](../../brain/resources/github-actions-ci.md)

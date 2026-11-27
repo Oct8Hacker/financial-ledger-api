@@ -3,7 +3,7 @@ title: SDLC Workflow and Second Brain Requirements
 type: research
 author: Taneesh-Bhojawala
 created: 2026-11-02
-updated: 2026-11-02
+updated: 2026-11-27
 tags: [assignment, sdlc, second-brain, requirements, source-summary]
 requirements: [SB-1, SB-2, SB-3, SB-4, SB-5, SB-6, SE-1, SE-2, SE-3, SE-4, SE-5, SE-6, SE-7, TQ-7, TQ-8]
 sources: [brain/resources/SDLC_and_Workflow.pdf]
@@ -80,3 +80,4 @@ For this ledger project, the product skill is `simulate-transfer`, defined in [[
 - Product-specific obligations: [[financial-ledger-project-requirements]]
 - Active stage: [[stage-1-requirements]]
 - Learning guide: [[second-brain-learning-path]]
+- Stage 2 application of the workflow: [[stage-2-review]]

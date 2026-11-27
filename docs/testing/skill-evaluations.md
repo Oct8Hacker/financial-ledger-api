@@ -26,9 +26,19 @@ These checks validate document structure and repository tooling. ADR application
 
 - Mode A missing-source/conflicting-note handling and duplicate-note ingest updates were not exercised.
 - Full-vault duplicate merging and malformed-frontmatter repair were not exercised.
-- The Spring Boot note cannot be moved until PR #31 merges. Its refinement is a separate follow-up.
+- The Spring Boot refinement from the first evaluation was completed in the November 27 rerun.
 - local-check cases L1-L8 were executed on 2026-11-26; see the local-check section below.
 - Repeat the applicable skill evaluations before the actual Stage 2 submission.
+
+## Stage 2 brain-workflow rerun (2026-11-27)
+
+OmAghera with Codex repeated the three workflows against the Stage 2 closeout material.
+
+| Case | Expected | Observed |
+|---|---|---|
+| B1, query Mode B | Use the workflow note to draft a document with references, a link back and a log entry. | Drafted [stage-2-review](../../brain/projects/stage-2-review.md), cited the workflow note and added its reverse link and log entry. This run used a stage review as the document type. |
+| B2, ingest | Check the vault for an existing session, then create a dated draft in the inbox using the AI-session template and log the run. | Created the [closeout session](../../brain/projects/ai-session-2026-11-27-stage-2-review.md) with author, source and related notes. B3 subsequently moved it. |
+| B3, refine | File the stack research and stage records under PARA, preserve note names, repair incoming links, update the index and log. | Moved three notes, indexed them and updated all six incoming ADR-001 links. The Spring Boot note content was preserved. |
 
 ## local-check (Stage 2, SK-2)
 
