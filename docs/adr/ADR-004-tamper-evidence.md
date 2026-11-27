@@ -2,13 +2,14 @@
 
 ## Status
 
-Proposed
+Accepted
 
-- Date: 2026-11-25
-- Owner: OmAghera (P4)
+- Date: 2026-11-25 (proposed in [PR #33](https://github.com/Oct8Hacker/financial-ledger-api/pull/33))
+- Accepted: 2026-11-27, by team review in PR #41
+- Owner: OmAghera
 - Requirements: FR-3.5, FR-4.1, FR-4.8, FR-5.5 to FR-5.10, LD-5, LD-7, NFR-3, NFR-8, TQ-1, TBD-11
 - Prepared using the repository ADR template and brain-query Mode B.
-- Dependencies awaiting review: [ADR-001, PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31), ADR-002 concurrency and [ADR-003 idempotency](ADR-003-idempotency.md).
+- Dependencies (accepted together in PR #41): [ADR-001](ADR-001-technology-stack.md), [ADR-002](ADR-002-concurrency.md) and [ADR-003](ADR-003-idempotency.md).
 - Requirements baseline: [SRS v1.0](../srs.md), merged in PR #35.
 - Idempotency coordination: [Proposed ADR-003](ADR-003-idempotency.md), merged through PR #34.
 

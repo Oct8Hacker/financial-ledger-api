@@ -2,10 +2,11 @@
 
 ## Status
 
-Proposed
+Accepted
 
-- Date: 2026-11-25
-- Owner: P3 (Testing & CI)
+- Date: 2026-11-25 (proposed in [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31))
+- Accepted: 2026-11-27, by team review in PR #41
+- Owner: Oct8Hacker
 - Requirements: FR-2, FR-3, FR-4, IF-2, IF-10, TQ-4, TQ-5, TQ-6, SE-6, SE-7
 
 ## Context

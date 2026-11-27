@@ -6,7 +6,7 @@ Status: Draft for team review. Owner: OmAghera (P4). Requirements: SE-2, SE-3, S
 
 The requirements baseline is [SRS v1.0](srs.md), merged in [PR #35](https://github.com/Oct8Hacker/financial-ledger-api/pull/35). The PDF is authoritative; this draft does not change its requirements.
 
-ADR-001 is Proposed in [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31). PR #32 proposes the application skeleton. Idempotency flow and fields follow the Proposed [ADR-003](adr/ADR-003-idempotency.md), merged through PR #34, subject to P1/P2 review. ADR-004 remains Proposed.
+ADR-001 to ADR-004 were accepted together in PR #41. The application skeleton was merged in PR #32. Idempotency flow and fields follow [ADR-003](adr/ADR-003-idempotency.md).
 
 ## Architecture and components
 
@@ -178,10 +178,10 @@ Authorization failure returns 401. Unavailable checkpoint storage or database ac
 
 | Decision | Current reference | Follow-up |
 |---|---|---|
-| ADR-001 stack | [ADR-001](adr/ADR-001-technology-stack.md) (merged in PR #31) | Team acceptance |
-| ADR-002 concurrency | [ADR-002](adr/ADR-002-concurrency.md) (Proposed) | Team review; endorses the shared lock order and the 30 s lease |
-| ADR-003 idempotency | [ADR-003](adr/ADR-003-idempotency.md) (merged in PR #34) | P1/P2 confirm locks, lease and final acceptance |
-| ADR-004 tamper evidence | [Proposal](adr/ADR-004-tamper-evidence.md) | Team reviews checkpoint and concurrency decisions |
+| ADR-001 stack | [ADR-001](adr/ADR-001-technology-stack.md) (Accepted, PR #41) | — |
+| ADR-002 concurrency | [ADR-002](adr/ADR-002-concurrency.md) (Accepted, PR #41) | Lease length measured in the load test (TBD-12) |
+| ADR-003 idempotency | [ADR-003](adr/ADR-003-idempotency.md) (Accepted, PR #41) | Lease length measured in the load test (TBD-12) |
+| ADR-004 tamper evidence | [ADR-004](adr/ADR-004-tamper-evidence.md) (Accepted, PR #41) | Checkpoint interval revisited after the load test |
 
 Planned paths are plain text until their files exist. Stage 2 completion needs owner-reviewed diagrams, ADR decisions and local-check with evaluations. Write stage-2-review at that checkpoint.
 

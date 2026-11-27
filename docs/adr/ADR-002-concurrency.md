@@ -2,9 +2,10 @@
 
 ## Status
 
-Proposed
+Accepted
 
-- Date: 2026-11-26
+- Date: 2026-11-26 (proposed in [PR #37](https://github.com/Oct8Hacker/financial-ledger-api/pull/37), aligned in [PR #40](https://github.com/Oct8Hacker/financial-ledger-api/pull/40))
+- Accepted: 2026-11-27, by team review in PR #41
 - Owner: Oct8Hacker
 - Requirements: FR-1.9 to FR-1.11, FR-2.10, FR-2.12, FR-3.1 to FR-3.5, FR-4.4 to FR-4.6, NFR-1, NFR-2, NFR-5, TQ-2, TQ-4, TBD-9
 
