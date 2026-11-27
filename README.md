@@ -38,4 +38,6 @@ You need JDK 21 or newer and Docker. Maven is not needed: the Maven wrapper down
 
    `200 {"status":"ok","database":"ok"}` means the API is up and can read from the database. A `503` with problem details means the database is not reachable.
 
-The database settings default to local-only test values that match `docker-compose.yml`. To change them, set `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` and `TEST_DB_URL` (see [`.env.example`](.env.example)).
+The database settings default to local-only test values that match `docker-compose.yml`. To change them, set `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `DB_APP_USERNAME`, `DB_APP_PASSWORD` and `TEST_DB_URL` (see [`.env.example`](.env.example)).
+
+Two database roles are used: Flyway runs migrations as the owner role (`DB_USERNAME`), and the app connects as its own role (`DB_APP_USERNAME`, created by Flyway). The app role can read and insert ledger entries and transactions but can never update, delete or truncate them (FR-4.1).
