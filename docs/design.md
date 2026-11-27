@@ -6,11 +6,11 @@ Status: Draft for team review. Owner: OmAghera (P4). Requirements: SE-2, SE-3, S
 
 The requirements baseline is [SRS v1.0](srs.md), merged in [PR #35](https://github.com/Oct8Hacker/financial-ledger-api/pull/35). The PDF is authoritative; this draft does not change its requirements.
 
-ADR-001 is Proposed in [PR #31](https://github.com/Oct8Hacker/financial-ledger-api/pull/31). PR #32 proposes the application skeleton. Idempotency flow and fields follow the Proposed [ADR-003](adr/ADR-003-idempotency.md), merged through PR #34, subject to P1/P2 review. ADR-004 remains Proposed.
+ADR-001 to ADR-004 were accepted together in PR #41. The application skeleton was merged in PR #32. Idempotency flow and fields follow [ADR-003](adr/ADR-003-idempotency.md).
 
 ## Architecture and components
 
-**ASSUMPTION:** A single Java/Spring Boot service and PostgreSQL follow proposed ADR-001. These are proposed responsibilities, not implemented classes. Atomic posting and locking follow the ACID and database-locking notes under References.
+A single Java/Spring Boot service and PostgreSQL follow the accepted ADR-001. The components below are planned responsibilities, not implemented classes. Atomic posting and locking follow the ACID and database-locking notes under References.
 
 ~~~mermaid
 flowchart LR
@@ -113,7 +113,7 @@ IDEMPOTENCY_RECORD maps to ADR-003's idempotency_keys. The response fields retai
 
 ## Posting sequence for P1/P2 review
 
-**ASSUMPTION:** This combines P2's claim-first proposal with ADR-004's proposed lock order. Validation includes the SRS balance and reversal eligibility checks.
+This diagram is still a draft for review. The decisions it follows were accepted in PR #41: ADR-003's claim-first flow and the lock order endorsed in ADR-002 section 2. Validation includes the SRS balance and reversal eligibility checks.
 
 ~~~mermaid
 sequenceDiagram
@@ -147,7 +147,7 @@ sequenceDiagram
     end
 ~~~
 
-An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's proposed stuck-key recovery rules, not changes to the SRS.
+An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's stuck-key recovery rules (accepted in PR #41), not changes to the SRS.
 
 The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. If the key row is gone on any re-read, return to the claim step, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503, not 409 (ADR-003 section 4). Business rejection commits a completed 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). A database failure rolls back; only a known rollback permits guarded claim release. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
 
@@ -178,10 +178,10 @@ Authorization failure returns 401. Unavailable checkpoint storage or database ac
 
 | Decision | Current reference | Follow-up |
 |---|---|---|
-| ADR-001 stack | [ADR-001](adr/ADR-001-technology-stack.md) (merged in PR #31) | Team acceptance |
-| ADR-002 concurrency | [ADR-002](adr/ADR-002-concurrency.md) (Proposed) | Team review; endorses the shared lock order and the 30 s lease |
-| ADR-003 idempotency | [ADR-003](adr/ADR-003-idempotency.md) (merged in PR #34) | P1/P2 confirm locks, lease and final acceptance |
-| ADR-004 tamper evidence | [Proposal](adr/ADR-004-tamper-evidence.md) | Team reviews checkpoint and concurrency decisions |
+| ADR-001 stack | [ADR-001](adr/ADR-001-technology-stack.md) (Accepted, PR #41) | — |
+| ADR-002 concurrency | [ADR-002](adr/ADR-002-concurrency.md) (Accepted, PR #41) | Lease length measured in the load test (TBD-12) |
+| ADR-003 idempotency | [ADR-003](adr/ADR-003-idempotency.md) (Accepted, PR #41) | Lease length measured in the load test (TBD-12) |
+| ADR-004 tamper evidence | [ADR-004](adr/ADR-004-tamper-evidence.md) (Accepted, PR #41) | Checkpoint interval revisited after the load test |
 
 Planned paths are plain text until their files exist. Stage 2 completion needs owner-reviewed diagrams, ADR decisions and local-check with evaluations. Write stage-2-review at that checkpoint.
 
