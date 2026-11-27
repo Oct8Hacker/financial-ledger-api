@@ -14,6 +14,8 @@
 | 3 | **Post** (only if `Claimed`): the posting transaction below, retried by ADR-002's rules | W3 | posting transaction, Read Committed |
 | 4 | Respond with the outcome. On a 5xx after a **known rollback**, release the claim once, after the retry wrapper has given up. | W4 / W7 | own short transaction |
 
+Admin reversals skip steps 2 and 4 of this table and call `PostingService.reverse()` directly (§2, §3).
+
 ## 2. Inside the posting transaction (ADR-002 §3)
 
 | # | Step | Owner |
@@ -26,14 +28,16 @@
 | 5 | Insert the `transactions` row (with `reference_id` and `request_fingerprint`) | W3 |
 | 6 | Append the two ledger entries, **debit then credit**, each hashed over the previous hash (`LedgerChain.append(...)`) | W5 |
 | 7 | Update both balances **relative to the stored value**: `UPDATE accounts SET stored_balance = stored_balance + :delta WHERE id = :id`, never a balance computed in Java. Then advance the chain head. | W3, then W5 |
-| 8 | Build the response bytes, then **complete the key** with the guarded update (`owner_token`), **last**. 0 rows → `ClaimLostException`. | W7 renders, W4 completes |
+| 8 | W3 builds the `PostingOutcome` and calls W7's `ResponseRenderer` inside the transaction, passes that `StoredResponse` to `complete()` (guarded update on `owner_token`, **last**; 0 rows → `ClaimLostException`), and returns the same `StoredResponse`. | W3 builds, W7 renders, W4 completes |
 | 9 | COMMIT | – |
 
 The step 2 head lock is held until COMMIT, and steps 0–9 run in one transaction, so a failed balance update or a lost claim rolls back the entries and the head together (confirmed for ADR-004 by OmAghera).
 
 Business rejections and reference replays for deposits and transfers commit too, with no transaction row, no entries, no balance change and no head movement (FR-2.10, FR-2.12).
 
-**Reversals** (admin, no Idempotency-Key; ADR-002 §2): before step 1, read the original transfer with a plain `SELECT` (no lock), only to learn which two wallets to lock. Steps 0–2 as above. At step 3, check "already reversed" or "not a transfer" → 422. Steps 4–7 as above. Skip step 8. A rejected reversal stores nothing, and the transfer stays eligible (FR-4.6).
+**Reversals** (admin, no Idempotency-Key; ADR-002 §2): the plain `SELECT` (no lock) of the original runs first inside the reversal transaction, before step 1, only to learn which two wallets to lock. If no such transaction exists, the answer is **404** (IF-6; status table: "Unknown wallet, user or transfer"): store nothing, lock nothing. Reading the wallet ids without a lock is safe because transaction rows are immutable (FR-4.1, FR-4.2). Steps 0–2 as above. At step 3, check "already reversed" or "not a transfer" → 422; because this check runs after the head lock, it also catches two concurrent reversals: the second sees the first's committed reversal (FR-4.4). Steps 4–7 as above. At step 8, W7 renders the response; there is no `complete()`. A rejected reversal stores nothing, and the transfer stays eligible (FR-4.6).
+
+**Response boundary.** For all three outcomes (201 posted, 200 reference replay, 4xx business rejection) the HTTP layer writes the returned `StoredResponse`'s status, body bytes and `Location` exactly as stored, after COMMIT, and never serializes the outcome again, so the first response and every replay are byte-identical (ADR-003). A new key that resolves to an existing `reference_id` stores that 200 under the new key and replays it later. 5xx responses after a rollback store nothing and are rendered by W7 outside the transaction.
 
 ## 3. Interfaces (Java sketch)
 
@@ -64,6 +68,11 @@ interface IdempotencyCompletion {
 }
 record StoredResponse(int status, byte[] body, String location) {}   // ADR-003 §3; content type replayed per §4.3
 
+// W7: inside the posting transaction (Propagation.MANDATORY)
+interface ResponseRenderer {
+    StoredResponse render(PostingOutcome outcome);
+}
+
 // W5: inside the posting transaction (Propagation.MANDATORY)
 interface LedgerChain {
     void lockHead();
@@ -80,8 +89,14 @@ interface LedgerChain {
 // and must NOT be @Transactional, so each attempt is a fresh transaction.
 // The inner bean is @Transactional(isolation = READ_COMMITTED).
 interface PostingService {
-    PostingOutcome post(PostingCommand command, Claim claim);
+    StoredResponse post(PostingCommand command, Claim claim);
+
+    // No Idempotency-Key, no Claim, no complete(). Same outer retry bean with the
+    // SQLState predicate and the same inner READ_COMMITTED transaction, lock order
+    // and LedgerChain calls as post().
+    StoredResponse reverse(ReversalCommand command);
 }
+// W3's internal result type; W7 renders it inside the transaction.
 sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejection {}
 ```
 
@@ -107,7 +122,7 @@ sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejecti
 
 ## 6. Decisions
 
-1. **Response bytes inside the transaction:** **Agreed (Oct8Hacker, PR #44).** A replay must be byte-identical, so the 201/4xx body is rendered **before** `complete()`, inside the posting transaction. W3 returns a `PostingOutcome` and W7's renderer turns it into a `StoredResponse` there.
+1. **Response bytes inside the transaction:** **Agreed (Oct8Hacker, PR #44).** A replay must be byte-identical, so the 201/200/4xx body is rendered **before** `complete()`, inside the posting transaction: W3 builds a `PostingOutcome`, W7's `ResponseRenderer` turns it into a `StoredResponse` there, and `post()` returns that same `StoredResponse`, which the HTTP layer writes unchanged after COMMIT (§2, response boundary). Boundary clarified by OmAghera.
 2. **Where the `reference_id` query lives:** **Decided (Oct8Hacker, PR #44).** In W4, as `ReferenceIndex` (§3); W3 calls it.
 3. **Who advances the head:** **Decided (OmAghera, PR #44).** `lockHead()`, `append(entries)` and `advanceHead(last)` stay separate; W3 calls all three inside its posting transaction. `append` uses the locked head as the debit's predecessor and the debit hash as the credit's predecessor. W3 passes the final chained entry (the credit) to `advanceHead`, which writes its sequence and hash to the head.
 4. **Retry wrapper ownership:** **Decided (Oct8Hacker, PR #44).** W3 owns the outer `@Retryable` bean with the SQLState predicate (§4); W4 and W5 code never catches or swallows database exceptions.
