@@ -10,7 +10,7 @@ ADR-001 to ADR-004 were accepted together in PR #41. The application skeleton wa
 
 ## Architecture and components
 
-**ASSUMPTION:** A single Java/Spring Boot service and PostgreSQL follow proposed ADR-001. These are proposed responsibilities, not implemented classes. Atomic posting and locking follow the ACID and database-locking notes under References.
+A single Java/Spring Boot service and PostgreSQL follow the accepted ADR-001. The components below are planned responsibilities, not implemented classes. Atomic posting and locking follow the ACID and database-locking notes under References.
 
 ~~~mermaid
 flowchart LR
@@ -113,7 +113,7 @@ IDEMPOTENCY_RECORD maps to ADR-003's idempotency_keys. The response fields retai
 
 ## Posting sequence for P1/P2 review
 
-**ASSUMPTION:** This combines P2's claim-first proposal with ADR-004's proposed lock order. Validation includes the SRS balance and reversal eligibility checks.
+This diagram is still a draft for review. The decisions it follows were accepted in PR #41: ADR-003's claim-first flow and the lock order endorsed in ADR-002 section 2. Validation includes the SRS balance and reversal eligibility checks.
 
 ~~~mermaid
 sequenceDiagram
@@ -147,7 +147,7 @@ sequenceDiagram
     end
 ~~~
 
-An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's proposed stuck-key recovery rules, not changes to the SRS.
+An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's stuck-key recovery rules (accepted in PR #41), not changes to the SRS.
 
 The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. If the key row is gone on any re-read, return to the claim step, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503, not 409 (ADR-003 section 4). Business rejection commits a completed 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). A database failure rolls back; only a known rollback permits guarded claim release. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
 
