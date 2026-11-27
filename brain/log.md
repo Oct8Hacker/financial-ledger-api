@@ -3,7 +3,7 @@ title: Brain Log
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-08
+updated: 2026-11-27
 tags: [log]
 requirements: []
 sources: []
@@ -114,3 +114,6 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-26 | review-fix | Oct8Hacker (+ Claude Code) | Addressed PR #37 review on ADR-002: reference replay exits before balance checks (FR-2.12, as ADR-003 section 6); timeouts are per wait/statement, so no request bound is claimed and lease sizing stays an open measurement; added replay-after-spend and lease-expiry confirmation cases | [[database-locking]], [[concurrency-testing]]
 - 2026-11-26 | review-fix | coDEmaVEriCK06 (+ Claude Code) | Aligned ADR-003 with merged ADR-002 (PR #37): lease is a tuning choice checked in the load test (TBD-12), no request-level worst case since timeouts are per wait/statement; reference_id unique violation (23505) is a bug → 500; every in-transaction 4xx (404, 422) stored and committed (FR-2.10); lost claim throws a non-retryable ClaimLostException; 3 attempts in total; ADR-002 mentions linked | [[idempotency-keys]], [[database-locking]]
 - 2026-11-26 | review-fix | Oct8Hacker (+ Claude Code) | Aligned ADR-002 with merged ADR-003 (PR #38): a 404 decided inside the posting is stored and committed like a 422 (FR-2.10) | [[idempotency-keys]], [[database-locking]]
+- 2026-11-27 | brain-query | OmAghera (+ Codex) | Drafted the Stage 2 review against the workflow note and merged PR evidence | [[stage-2-review]], [[sdlc-workflow-requirements]]
+- 2026-11-27 | brain-ingest | OmAghera (+ Codex) | Recorded the closeout session from the AI-session template in inbox | [[ai-session-2026-11-27-stage-2-review]]
+- 2026-11-27 | brain-refine | OmAghera (+ Codex) | Moved 1 research note and filed 2 new stage records, merged 0, repaired 6 ADR citations and indexed the records | [[spring-boot-for-the-ledger]], [[stage-2-review]], [[ai-session-2026-11-27-stage-2-review]]

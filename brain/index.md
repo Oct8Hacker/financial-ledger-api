@@ -3,7 +3,7 @@ title: Brain Index
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-26
+updated: 2026-11-27
 tags: [index]
 requirements: []
 sources: []
@@ -55,6 +55,7 @@ _None yet._
 - [[isolation-levels]]: concurrency anomalies, the lost update, and Read Committed vs Serializable (FR-3)
 - [[database-locking]]: `SELECT ... FOR UPDATE` in wallet-ID order, deadlocks and timeouts (FR-3)
 - [[sqlite-vs-postgresql]]: comparison of the two databases for concurrent writes, CI and permissions (stack ADR input)
+- [[spring-boot-for-the-ledger]]: Spring transactions, migrations and validation choices for ADR-001
 
 ### API
 - [[idempotency-keys]]: the `Idempotency-Key` header, fingerprints, 24-hour keys and the permanent `reference_id` (FR-2)
@@ -72,9 +73,11 @@ _None yet._
 - [[requirements-traceability-matrix]]: linking requirements to design, code and tests (SE-5)
 
 ## Stage reviews
+- [[stage-2-review]]: design decisions, evaluation evidence and submission follow-ups
 - [[stage-1-review]]: retrospective with SRS integration resolved by PR #35 and remaining team review items.
 
 ## AI sessions
+- [[ai-session-2026-11-27-stage-2-review]]: Stage 2 review and brain workflow rerun
 - [[ai-session-2026-11-25-p4-design]]: P4 ADR and design drafting, corrections and evaluation evidence.
 
 ## Archive

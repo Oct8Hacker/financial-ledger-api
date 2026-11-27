@@ -187,7 +187,7 @@ Planned paths are plain text until their files exist. Stage 2 completion needs o
 
 TBD-7 remains with the TA. Suggested question for the existing course channel: "Our SRS rejects cross-currency transfers and supports INR-to-INR and USD-to-USD. Does the course require conversion, or is this scope acceptable?" No TA contact or response was supplied.
 
-After PR #31 merges, run brain-refine on spring-boot-for-the-ledger, move it to resources and fix ADR-001 citations. That note is absent from this main baseline, so this move remains pending.
+The stack research cited by ADR-001 is filed under [brain resources](../brain/resources/spring-boot-for-the-ledger.md).
 
 ## References
 
