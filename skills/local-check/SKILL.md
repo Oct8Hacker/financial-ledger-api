@@ -31,7 +31,9 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
 
    When a step fails, every later step is reported `SKIP`, so the report shows which step broke (SK-2.2).
 
-   **Only the local database is ever used.** Steps 1 to 3 run with the database pinned to this repository's Docker Compose container: `DB_URL`, `TEST_DB_URL`, `SPRING_DATASOURCE_*`, `SPRING_FLYWAY_*`, `SPRING_APPLICATION_JSON`, `SPRING_CONFIG_*` and `SPRING_PROFILES_*` are removed from their environment and replaced by the container's URLs, and the server also gets the URL on its command line. A remote Docker host, or `JAVA_TOOL_OPTIONS`/`_JAVA_OPTIONS`/`JDK_JAVA_OPTIONS`/`MAVEN_OPTS` that set Spring or database settings, stop the run in preflight, before any build, test or server step (the Java version check runs earlier, but with these variables removed, so it never sees them); the report names the variable but never shows its value. Other values in the three JVM option variables are not passed to the JVMs the script starts (a JVM prints them on startup, and they can hold secrets).
+   **Local database settings.** For steps 1 to 3, the script replaces `DB_URL` and `TEST_DB_URL` with the Docker Compose database URLs and passes the server URL on its command line. It removes `SPRING_APPLICATION_JSON` and all exported variables with the prefixes `SPRING_DATASOURCE_`, `SPRING_FLYWAY_`, `SPRING_CONFIG_` and `SPRING_PROFILES_`. This includes `SPRING_DATASOURCE_HIKARI_JDBCURL`. It also clears `MAVEN_ARGS` so inherited Maven arguments cannot override the test database.
+
+   Preflight rejects a remote Docker host or Spring and database settings supplied in `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS` or `MAVEN_OPTS` before the build, test and server steps. The Java version check runs with the three JVM option variables removed. Those variables are also removed from the JVMs started by the check. The report lists variable names only.
 
    **Cleanup always happens.** On success, failure, Ctrl-C or termination the script stops what it started: the command a step was running, the server, and the database container if this run started it. A database that was already running is left running. Every JVM the run starts carries a marker (`-Dlocalcheck.run=...`), so cleanup stops only those processes. An interrupted run prints `RESULT: INTERRUPTED at step N` and exits with 130.
 2. **Read the report** and pass it on unchanged. For a failure, open the named log file and quote the relevant lines (the first `[ERROR]`, the failed test, or the last lines of the server log). Typical causes:
@@ -77,7 +79,7 @@ RESULT: FAIL at step 2  (log: target/local-check/step-2.log)
 - [ ] The exit code matches the result
 
 ## Evaluation (TQ-7)
-Before each stage submission, run cases L1 to L13 in `docs/testing/skill-evaluations.md` and record the results there.
+Before each stage submission, run cases L1 to L16 in `docs/testing/skill-evaluations.md` and record the results there.
 
 ## References
 - [[sdlc-workflow-requirements]]: the five local-check steps (SDLC section 3) and TQ-7

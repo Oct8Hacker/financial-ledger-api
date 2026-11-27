@@ -173,12 +173,16 @@ random_key() {   # 32 random bytes, base64; never printed
 }
 
 # ---- the only database this run may use -------------------------------------------------
-# Spring settings that could point the tests or the server somewhere else. They are removed from
-# the environment of every Maven and Java command below.
-OVERRIDE_VARS="DB_URL TEST_DB_URL SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD \
-SPRING_DATASOURCE_JDBC_URL SPRING_DATASOURCE_HIKARI_JDBC_URL SPRING_FLYWAY_URL SPRING_FLYWAY_USER \
-SPRING_FLYWAY_PASSWORD SPRING_APPLICATION_JSON SPRING_CONFIG_LOCATION SPRING_CONFIG_ADDITIONAL_LOCATION \
-SPRING_CONFIG_IMPORT SPRING_PROFILES_ACTIVE SPRING_PROFILES_INCLUDE"
+# Remove inherited database overrides from Maven and Java subprocesses.
+# Spring's relaxed binding accepts spellings such as HIKARI_JDBCURL.
+OVERRIDE_VARS="DB_URL TEST_DB_URL SPRING_APPLICATION_JSON MAVEN_ARGS"
+for var in $(compgen -e); do
+    case "$var" in
+        SPRING_DATASOURCE_*|SPRING_FLYWAY_*|SPRING_CONFIG_*|SPRING_PROFILES_*)
+            OVERRIDE_VARS="$OVERRIDE_VARS $var"
+            ;;
+    esac
+done
 # Options every JVM picks up automatically. The JVM prints them ("Picked up JAVA_TOOL_OPTIONS: ...")
 # and they can carry secrets, so they are never passed to a JVM this script starts and their
 # values are never printed.
