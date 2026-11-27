@@ -1,6 +1,6 @@
-# Posting-service interface: proposal
+# Posting-service interface
 
-- Status: **Proposal** for discussion (W3 posting service, W4 idempotency layer, W5 hash chain)
+- Status: **Agreed** (PR #44) (W3 posting service, W4 idempotency layer, W5 hash chain)
 - Author: coDEmaVEriCK06, for Oct8Hacker (W3) and OmAghera (W5)
 - Follows: [ADR-002](../adr/ADR-002-concurrency.md), [ADR-003](../adr/ADR-003-idempotency.md), [ADR-004](../adr/ADR-004-tamper-evidence.md)
 - Goal: agree **who calls what, in which order, inside which transaction**, before W3, W4 and W5 start coding. Names below are suggestions; the boundaries and the order are what we need to agree. Where this page and an ADR disagree, the ADR wins.
@@ -76,8 +76,9 @@ interface LedgerChain {
 }
 
 // W3: two beans, so there's no self-invocation.
-// The outer bean carries @Retryable and must NOT be @Transactional, so each attempt
-// is a fresh transaction. The inner bean is @Transactional(isolation = READ_COMMITTED).
+// The outer bean carries @Retryable with an SQLState predicate (40P01, 40001)
+// and must NOT be @Transactional, so each attempt is a fresh transaction.
+// The inner bean is @Transactional(isolation = READ_COMMITTED).
 interface PostingService {
     PostingOutcome post(PostingCommand command, Claim claim);
 }
@@ -90,13 +91,13 @@ sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejecti
 
 | Error | Retried? | Response | Claim |
 |---|---|---|---|
-| Deadlock `40P01`, serialization `40001` | Yes: whole transaction, 3 attempts in total, same `Claim` | 503 if exhausted | Released once (known rollback) |
-| Lock timeout `55P03`, statement timeout `57014` | **No** (see rule below) | 503 | Released |
+| Deadlock `40P01`, serialization `40001` | Yes, chosen by SQLState (see rule below): whole transaction, 3 attempts in total, same `Claim` | 503 if exhausted | Released once (known rollback) |
+| Lock timeout `55P03`, statement timeout `57014` | **No** (not `40P01`/`40001`, see rule below) | 503 | Released |
 | `ClaimLostException` (0-row guarded update) | **No** (not a `PessimisticLockingFailureException`) | Re-read key: 409, replay, or re-claim if the row is gone (max 3, then 503) | Not ours any more |
 | `23505` on `reference_id` | No: a bug while the single chain head holds | 500, logged | Released |
-| Connection lost **during COMMIT** (outcome unknown) | No | 503 (*proposed: ADR-003 §4.7 says only "do nothing"*) | **Kept**: a retry replays or takes over after the lease |
+| Connection lost **during COMMIT** (outcome unknown) | No | 503 (agreed, PR #44; to be added to ADR-003) | **Kept**: a retry replays or takes over after the lease |
 
-**Rule for 55P03.** Spring maps PostgreSQL `55P03` to `CannotAcquireLockException`, which extends `PessimisticLockingFailureException`. So ADR-002's `includes = PessimisticLockingFailureException.class` on its own **would retry a lock timeout**. (Checked in spring-jdbc 6.2.12; still to confirm on Spring 7.) The outer bean adds `excludes = CannotAcquireLockException.class`, or it retries by SQLState (`40P01`, `40001` only). ADR-002's lock-timeout test asserts "posted once, no second attempt".
+**Rule for 55P03.** On our version, spring-jdbc 7.1.0, `SQLStateSQLExceptionTranslator` has no `55P03` mapping, so a lock timeout is not a `PessimisticLockingFailureException` and isn't retried. But Spring maps `40001` to `CannotAcquireLockException`, so `excludes = CannotAcquireLockException.class` would wrongly stop `40001` retries. **Decided (Oct8Hacker, PR #44):** the outer bean retries by SQLState through `@Retryable`'s `predicate`: it retries only when the `SQLException` in the cause chain has SQLState `40P01` or `40001`, so the rule holds whatever exception class Spring uses. ADR-002 §4 will state this. ADR-002's lock-timeout test asserts "posted once, no second attempt".
 
 ## 5. Shared providers (SE-6 / NFR-14)
 
@@ -104,12 +105,12 @@ sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejecti
 - `LedgerKeyProvider`: loads `LEDGER_HMAC_KEY`; owned by W5 (confirmed).
 - `IdGenerator`: random UUIDv4 IDs (IF-6).
 
-## 6. Decide in the meeting
+## 6. Decisions
 
-1. **Response bytes inside the transaction.** A replay must be byte-identical, so the 201/4xx body has to be rendered **before** `complete()`, inside the posting transaction. Agree that W3 returns a `PostingOutcome` and W7's renderer turns it into a `StoredResponse` there.
-2. **Where the `reference_id` query lives:** in W4 (`ReferenceIndex`, as above), or as plain W3 SQL with W4 owning only the rules?
+1. **Response bytes inside the transaction:** **Agreed (Oct8Hacker, PR #44).** A replay must be byte-identical, so the 201/4xx body is rendered **before** `complete()`, inside the posting transaction. W3 returns a `PostingOutcome` and W7's renderer turns it into a `StoredResponse` there.
+2. **Where the `reference_id` query lives:** **Decided (Oct8Hacker, PR #44).** In W4, as `ReferenceIndex` (§3); W3 calls it.
 3. **Who advances the head:** **Decided (OmAghera, PR #44).** `lockHead()`, `append(entries)` and `advanceHead(last)` stay separate; W3 calls all three inside its posting transaction. `append` uses the locked head as the debit's predecessor and the debit hash as the credit's predecessor. W3 passes the final chained entry (the credit) to `advanceHead`, which writes its sequence and hash to the head.
-4. **Retry wrapper ownership:** W3 owns the outer `@Retryable` bean and the 55P03 exclusion; W4 and W5 code must never catch and swallow database exceptions.
-5. **Test seams** for ADR-003's deterministic tests: a hook to pause *inside* the posting transaction, and one to fail after the balance update (TQ-2).
-6. **Cleanup job** (expired keys, hourly) belongs to W4. Confirm it never touches ledger tables (LD-9).
-7. **503 on unknown COMMIT outcome:** confirm, and add it to ADR-003 if agreed.
+4. **Retry wrapper ownership:** **Decided (Oct8Hacker, PR #44).** W3 owns the outer `@Retryable` bean with the SQLState predicate (§4); W4 and W5 code never catches or swallows database exceptions.
+5. **Test seams** for ADR-003's deterministic tests: **Decided (Oct8Hacker, PR #44).** Three hooks: after the claim and before posting (lease expiry); inside the posting transaction after the head lock (409 test); after the balance update (TQ-2).
+6. **Cleanup job** (expired keys, hourly): **Agreed (Oct8Hacker, PR #44).** It belongs to W4 and never touches ledger tables (LD-9).
+7. **503 on unknown COMMIT outcome:** **Agreed (Oct8Hacker, PR #44).** Respond 503 and keep the claim; to be added to ADR-003.
