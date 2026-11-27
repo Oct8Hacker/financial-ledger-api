@@ -173,16 +173,26 @@ random_key() {   # 32 random bytes, base64; never printed
 }
 
 # ---- the only database this run may use -------------------------------------------------
-# Remove inherited database overrides from Maven and Java subprocesses.
-# Spring's relaxed binding accepts spellings such as HIKARI_JDBCURL.
-OVERRIDE_VARS="DB_URL TEST_DB_URL SPRING_APPLICATION_JSON MAVEN_ARGS"
-for var in $(compgen -e); do
-    case "$var" in
-        SPRING_DATASOURCE_*|SPRING_FLYWAY_*|SPRING_CONFIG_*|SPRING_PROFILES_*)
-            OVERRIDE_VARS="$OVERRIDE_VARS $var"
-            ;;
-    esac
-done
+# Scan the process environment because Bash's exported-variable list omits names containing dots
+# or hyphens. Match Spring spellings on a normalized name and remove the original spelling.
+spring_override_names() (
+    shopt -s nocasematch
+    while IFS= read -r name; do
+        case "${name//[.-]/_}" in
+            SPRING_APPLICATION_JSON|SPRING_DATASOURCE_*|SPRING_FLYWAY_*|SPRING_CONFIG_*|SPRING_PROFILES_*)
+                # A line in a multiline value can look like another setting. Confirm it exists.
+                if printenv "$name" >/dev/null; then printf '%s\n' "$name"; fi
+                ;;
+        esac
+    done < <(env | cut -s -d= -f1)
+)
+
+OVERRIDE_ENV_ARGS=(-u MAVEN_ARGS)
+ignored=""
+while IFS= read -r var; do
+    OVERRIDE_ENV_ARGS+=(-u "$var")
+    ignored="$ignored $var"
+done < <(spring_override_names)
 # Options every JVM picks up automatically. The JVM prints them ("Picked up JAVA_TOOL_OPTIONS: ...")
 # and they can carry secrets, so they are never passed to a JVM this script starts and their
 # values are never printed.
@@ -208,10 +218,10 @@ DB_PORT=""
 # are exported in a subshell (not passed as arguments), so no password appears in a command line.
 safe_env() {
     (
-        for var in $OVERRIDE_VARS $JVM_OPTION_VARS; do unset "$var"; done
+        for var in $JVM_OPTION_VARS; do unset "$var"; done
         export DB_URL="$LOCAL_DB_URL" TEST_DB_URL="$LOCAL_TEST_DB_URL"
         export DB_USERNAME="$LOCAL_DB_USER" DB_PASSWORD="$LOCAL_DB_PASSWORD"
-        exec "$@"
+        exec env "${OVERRIDE_ENV_ARGS[@]}" "$@"
     )
 }
 
@@ -236,8 +246,7 @@ docker_is_local() {
 CURRENT_STEP=0
 start=$SECONDS
 problem=""
-ignored=""
-for var in $OVERRIDE_VARS $JVM_OPTION_VARS; do
+for var in DB_URL TEST_DB_URL MAVEN_ARGS $JVM_OPTION_VARS; do
     if [ -n "${!var:-}" ]; then ignored="$ignored $var"; fi
 done
 # JVM and Maven options are checked before any Java runs. Only variable names are reported,

@@ -31,7 +31,7 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
 
    When a step fails, every later step is reported `SKIP`, so the report shows which step broke (SK-2.2).
 
-   **Local database settings.** For steps 1 to 3, the script replaces `DB_URL` and `TEST_DB_URL` with the Docker Compose database URLs and passes the server URL on its command line. It removes `SPRING_APPLICATION_JSON` and all exported variables with the prefixes `SPRING_DATASOURCE_`, `SPRING_FLYWAY_`, `SPRING_CONFIG_` and `SPRING_PROFILES_`. This includes `SPRING_DATASOURCE_HIKARI_JDBCURL`. It also clears `MAVEN_ARGS` so inherited Maven arguments cannot override the test database.
+   **Local database settings.** For steps 1 to 3, the script replaces `DB_URL` and `TEST_DB_URL` with the Docker Compose database URLs and passes the server URL on its command line. It removes `SPRING_APPLICATION_JSON` and variables with the prefixes `SPRING_DATASOURCE_`, `SPRING_FLYWAY_`, `SPRING_CONFIG_` and `SPRING_PROFILES_`. Matching ignores case and treats dots and hyphens as underscores. This covers `SPRING_DATASOURCE_HIKARI_JDBCURL`, `spring_datasource_url` and `spring.datasource.url`. It also clears `MAVEN_ARGS` so inherited Maven arguments cannot override the test database.
 
    Preflight rejects a remote Docker host or Spring and database settings supplied in `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS` or `MAVEN_OPTS` before the build, test and server steps. The Java version check runs with the three JVM option variables removed. Those variables are also removed from the JVMs started by the check. The report lists variable names only.
 
@@ -79,7 +79,7 @@ RESULT: FAIL at step 2  (log: target/local-check/step-2.log)
 - [ ] The exit code matches the result
 
 ## Evaluation (TQ-7)
-Before each stage submission, run cases L1 to L16 in `docs/testing/skill-evaluations.md` and record the results there.
+Before each stage submission, run cases L1 to L17 in `docs/testing/skill-evaluations.md` and record the results there.
 
 ## References
 - [[sdlc-workflow-requirements]]: the five local-check steps (SDLC section 3) and TQ-7
