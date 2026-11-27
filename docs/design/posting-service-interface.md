@@ -29,6 +29,8 @@
 | 8 | Build the response bytes, then **complete the key** with the guarded update (`owner_token`), **last**. 0 rows → `ClaimLostException`. | W7 renders, W4 completes |
 | 9 | COMMIT | – |
 
+The step 2 head lock is held until COMMIT, and steps 0–9 run in one transaction, so a failed balance update or a lost claim rolls back the entries and the head together (confirmed for ADR-004 by OmAghera).
+
 Business rejections and reference replays for deposits and transfers commit too, with no transaction row, no entries, no balance change and no head movement (FR-2.10, FR-2.12).
 
 **Reversals** (admin, no Idempotency-Key; ADR-002 §2): before step 1, read the original transfer with a plain `SELECT` (no lock), only to learn which two wallets to lock. Steps 0–2 as above. At step 3, check "already reversed" or "not a transfer" → 422. Steps 4–7 as above. Skip step 8. A rejected reversal stores nothing, and the transfer stays eligible (FR-4.6).
@@ -66,8 +68,10 @@ record StoredResponse(int status, byte[] body, String location) {}   // ADR-003 
 interface LedgerChain {
     void lockHead();
     // created_at = Instant.now(clock).truncatedTo(MICROS), UTC; the same value is
-    // persisted and hashed; no DEFAULT now() (ADR-004).
-    List<ChainedEntry> append(List<NewEntry> entries);     // debit then credit
+    // persisted and hashed; no DEFAULT now() (ADR-004). Captured once per entry;
+    // hashed as UTC with exactly six fractional digits and a final Z.
+    // Debit then credit; debit's predecessor is the locked head, credit's is the debit.
+    List<ChainedEntry> append(List<NewEntry> entries);
     void advanceHead(ChainedEntry last);
 }
 
@@ -96,15 +100,15 @@ sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejecti
 
 ## 5. Shared providers (SE-6 / NFR-14)
 
-- `Clock`: one bean for `created_at` (W3, W5). Lease and `completed_at` timestamps use `now()` in SQL (ADR-003 §5); **W4 never injects `Clock`**.
-- `LedgerKeyProvider`: loads `LEDGER_HMAC_KEY` (W5).
+- `Clock`: one `Clock.systemUTC()` bean in shared configuration, used by W3 and W5, for `created_at`. Lease and `completed_at` timestamps use `now()` in SQL (ADR-003 §5); **W4 never injects `Clock`**.
+- `LedgerKeyProvider`: loads `LEDGER_HMAC_KEY`; owned by W5 (confirmed).
 - `IdGenerator`: random UUIDv4 IDs (IF-6).
 
 ## 6. Decide in the meeting
 
 1. **Response bytes inside the transaction.** A replay must be byte-identical, so the 201/4xx body has to be rendered **before** `complete()`, inside the posting transaction. Agree that W3 returns a `PostingOutcome` and W7's renderer turns it into a `StoredResponse` there.
 2. **Where the `reference_id` query lives:** in W4 (`ReferenceIndex`, as above), or as plain W3 SQL with W4 owning only the rules?
-3. **Who advances the head:** W5's `advanceHead(...)` called by W3 after the balance update (as above), or folded into `append(...)` with the balance update moved before it?
+3. **Who advances the head:** **Decided (OmAghera, PR #44).** `lockHead()`, `append(entries)` and `advanceHead(last)` stay separate; W3 calls all three inside its posting transaction. `append` uses the locked head as the debit's predecessor and the debit hash as the credit's predecessor. W3 passes the final chained entry (the credit) to `advanceHead`, which writes its sequence and hash to the head.
 4. **Retry wrapper ownership:** W3 owns the outer `@Retryable` bean and the 55P03 exclusion; W4 and W5 code must never catch and swallow database exceptions.
 5. **Test seams** for ADR-003's deterministic tests: a hook to pause *inside* the posting transaction, and one to fail after the balance update (TQ-2).
 6. **Cleanup job** (expired keys, hourly) belongs to W4. Confirm it never touches ledger tables (LD-9).
