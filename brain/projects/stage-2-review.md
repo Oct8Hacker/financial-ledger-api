@@ -15,17 +15,19 @@ status: draft
 ## What worked
 
 - The team accepted the stack, concurrency, idempotency and tamper-evidence decisions together in #41. Reading ADR-002 through ADR-004 together settled the order for taking account locks, the chain-head lock and the final idempotency update.
+- Aryan (Oct8Hacker) owned ADR-001 (technology stack, #31) and ADR-002 (concurrency, #37, aligned in #40). Hrishabh (coDEmaVEriCK06) owned ADR-003 (idempotency, #34, aligned with ADR-002 in #38). Om (OmAghera) owned ADR-004 (tamper evidence) and the design diagrams in #33. The final SRS landed on main in #35, and Om updated the design and ADR-004 references to the merged ADR-003 in #36.
+- Searching by filename found all six ADR-001 citations when the Spring Boot note moved.
 - The [design document](../../docs/design.md) connects the architecture, ER diagram and posting sequence to the [SRS](../../docs/srs.md). The Spring Boot skeleton and database health check merged in #32. The initial local-check workflow and its evaluations merged in #39.
 
 ## What did not work
 
-- L9 tested named database overrides. Its results alone cannot establish isolation for every Spring variable or Maven argument. Taneesh's follow-up must record the Hikari and Maven cases, decoy connection counts and the real 300-second timeout on the second machine (JDK 21).
-- Moving the stack research note required updating six citations in ADR-001. Checking references by filename caught all six.
+- L9 tested named database overrides. Its results alone cannot establish isolation for every Spring variable or Maven argument. In [PR #43](https://github.com/Oct8Hacker/financial-ledger-api/pull/43), Taneesh reports zero decoy connections for both the Hikari URL and Maven argument cases after the fix. His second-machine run used JDK 21 and exercised the 300-second build timeout.
 
 ## What we will change next stage
 
-- Before W3-W5, Aryan, Hrishabh and Om will agree how the posting transaction calls the idempotency and hash-chain code. Once W1 lands, Om will compare the schema with the ER and sequence diagrams. The team still needs to assign W2 and choose a Stage 3 deadline.
-- Before tagging v0.2-design, link Taneesh's merged follow-up and its evaluation evidence here, confirm owner review of the diagrams, and merge the reviewed Stage 2 record. This draft is open for those updates.
+- Aryan (W3, posting service), Hrishabh (W4, idempotency layer) and Om (W5, hash chain and checkpoints) will agree on the posting transaction interface before implementing those components. Once W1 (database schema) lands, Om will compare it with the ER and sequence diagrams. The team still needs to assign W2 (user and wallet endpoints) and choose a Stage 3 deadline.
+- In the TBD-12 load test, measure lock waits and end-to-end posting times under contention with ADR-002's timeout settings. Compare observed posting times with ADR-003's 30-second idempotency lease to check whether a healthy request can still be running when its lease expires. The timeout settings alone do not bound a whole request.
+- Before tagging v0.2-design, confirm #43 and its evaluation evidence have merged, confirm owner review of the diagrams, and merge the reviewed Stage 2 record. This draft is open for those updates.
 
 ## Skill evaluation results (TQ-7)
 
@@ -34,7 +36,7 @@ status: draft
 | brain-query | Drafted this review from the Stage 2 workflow criteria and checked deliverables against merged PRs. | [[sdlc-workflow-requirements]] and [evaluation sheet](../../docs/testing/skill-evaluations.md) |
 | brain-ingest | Recorded the closeout session using the AI-session template. | [[ai-session-2026-11-27-stage-2-review]] |
 | brain-refine | Filed the stack note in resources and the stage records in projects. | [[spring-boot-for-the-ledger]], [[index]], [[log]] |
-| local-check | The first-machine cases are recorded. Second-machine evidence is pending integration. | #39 and the evaluation sheet |
+| local-check | The first-machine cases are recorded. Second-machine evidence is pending integration. | #39, #43 and the evaluation sheet |
 
 ## Links
 

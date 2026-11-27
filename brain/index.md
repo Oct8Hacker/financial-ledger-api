@@ -55,7 +55,6 @@ _None yet._
 - [[isolation-levels]]: concurrency anomalies, the lost update, and Read Committed vs Serializable (FR-3)
 - [[database-locking]]: `SELECT ... FOR UPDATE` in wallet-ID order, deadlocks and timeouts (FR-3)
 - [[sqlite-vs-postgresql]]: comparison of the two databases for concurrent writes, CI and permissions (stack ADR input)
-
 - [[spring-boot-for-the-ledger]]: Spring transactions, migrations and validation choices for ADR-001
 
 ### API

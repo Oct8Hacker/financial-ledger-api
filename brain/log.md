@@ -116,4 +116,4 @@ Format: `- YYYY-MM-DD | skill/action | author (+ AI) | what was done | notes tou
 - 2026-11-26 | review-fix | Oct8Hacker (+ Claude Code) | Aligned ADR-002 with merged ADR-003 (PR #38): a 404 decided inside the posting is stored and committed like a 422 (FR-2.10) | [[idempotency-keys]], [[database-locking]]
 - 2026-11-27 | brain-query | OmAghera (+ Codex) | Drafted the Stage 2 review against the workflow note and merged PR evidence | [[stage-2-review]], [[sdlc-workflow-requirements]]
 - 2026-11-27 | brain-ingest | OmAghera (+ Codex) | Recorded the closeout session from the AI-session template in inbox | [[ai-session-2026-11-27-stage-2-review]]
-- 2026-11-27 | brain-refine | OmAghera (+ Codex) | Moved 3 notes, merged 0, repaired 6 ADR citations and indexed the records | [[spring-boot-for-the-ledger]], [[stage-2-review]], [[ai-session-2026-11-27-stage-2-review]]
+- 2026-11-27 | brain-refine | OmAghera (+ Codex) | Moved 1 research note and filed 2 new stage records, merged 0, repaired 6 ADR citations and indexed the records | [[spring-boot-for-the-ledger]], [[stage-2-review]], [[ai-session-2026-11-27-stage-2-review]]
