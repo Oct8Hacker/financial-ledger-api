@@ -35,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Import({PostingResponseRenderer.class, PostingResponseRendererTest.ResponseController.class})
 class PostingResponseRendererTest {
     private static final String PATH = "/test/reference-id-reused";
+    private static final String REJECTION_PATH = "/test/rejection/{reason}";
     private static final String SUCCESS_PATH = "/test/posting/{type}/{outcome}";
     private static final UUID TRANSACTION_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
     private static final UUID DEBIT_ACCOUNT = UUID.fromString("550e8400-e29b-41d4-a716-446655440001");
@@ -118,6 +119,41 @@ class PostingResponseRendererTest {
                 .andExpect(locationHeader);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "currency-mismatch, Currency mismatch, The source and destination wallets must use the same currency.",
+        "insufficient-funds, Insufficient funds, The source wallet has insufficient funds for this transfer."
+    })
+    void rendersAndWritesTransferRejection(String reason, String title, String detail) throws Exception {
+        StoredResponse response = renderRejection(renderer, reason);
+        assertThat(response.status()).isEqualTo(422);
+        assertThat(response.location()).isNull();
+        JsonNode body = json.readTree(response.body());
+        assertThat(body.path("type").asText()).isEqualTo("/problems/" + reason);
+        assertThat(body.path("title").asText()).isEqualTo(title);
+        assertThat(body.path("status").intValue()).isEqualTo(422);
+        assertThat(body.path("detail").asText()).isEqualTo(detail);
+        if (reason.equals("currency-mismatch")) {
+            assertThat(body.path("code").asText()).isEqualTo("currency_mismatch");
+        } else {
+            assertThat(body.has("code")).isFalse();
+        }
+
+        mvc.perform(get(REJECTION_PATH, reason))
+                .andExpect(status().is(422))
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().bytes(response.body()))
+                .andExpect(header().doesNotExist(HttpHeaders.LOCATION));
+    }
+
+    private static StoredResponse renderRejection(PostingResponseRenderer renderer, String reason) {
+        return switch (reason) {
+            case "currency-mismatch" -> renderer.currencyMismatch();
+            case "insufficient-funds" -> renderer.insufficientFunds();
+            default -> throw new IllegalArgumentException(reason);
+        };
+    }
+
     private static StoredResponse renderSuccess(PostingResponseRenderer renderer, String type, Success outcome) {
         return type.equals("deposit") ? renderer.deposit(outcome, TRANSACTION, CREDIT)
                 : renderer.transfer(outcome, TRANSACTION, DEBIT_ACCOUNT, CREDIT);
@@ -134,6 +170,11 @@ class PostingResponseRendererTest {
         @GetMapping(PATH)
         ResponseEntity<byte[]> referenceIdReused() {
             return StoredResponseHttpAdapter.toResponseEntity(renderer.referenceIdReused());
+        }
+
+        @GetMapping(REJECTION_PATH)
+        ResponseEntity<byte[]> rejection(@PathVariable String reason) {
+            return StoredResponseHttpAdapter.toResponseEntity(renderRejection(renderer, reason));
         }
 
         @GetMapping(SUCCESS_PATH)

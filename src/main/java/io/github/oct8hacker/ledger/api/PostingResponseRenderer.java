@@ -60,10 +60,32 @@ public class PostingResponseRenderer {
 
     /** Renders a conflict with an existing reference_id for a different payload (FR-2.12). */
     public StoredResponse referenceIdReused() {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
-                "This reference_id was already used with a different request payload.");
-        problem.setType(URI.create("/problems/reference-id-reused"));
-        problem.setTitle("Reference ID reused");
+        return storedProblem(rejection("/problems/reference-id-reused", "Reference ID reused",
+                "This reference_id was already used with a different request payload."));
+    }
+
+    /** Renders a transfer between wallets of different currencies (FR-2.6). */
+    public StoredResponse currencyMismatch() {
+        ProblemDetail problem = rejection("/problems/currency-mismatch", "Currency mismatch",
+                "The source and destination wallets must use the same currency.");
+        problem.setProperty("code", "currency_mismatch");
+        return storedProblem(problem);
+    }
+
+    /** Renders a transfer that would take the source wallet below zero (FR-2.7). */
+    public StoredResponse insufficientFunds() {
+        return storedProblem(rejection("/problems/insufficient-funds", "Insufficient funds",
+                "The source wallet has insufficient funds for this transfer."));
+    }
+
+    private static ProblemDetail rejection(String type, String title, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, detail);
+        problem.setType(URI.create(type));
+        problem.setTitle(title);
+        return problem;
+    }
+
+    private StoredResponse storedProblem(ProblemDetail problem) {
         return new StoredResponse(problem.getStatus(), json.writeValueAsBytes(problem), null);
     }
 }
