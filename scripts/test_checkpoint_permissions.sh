@@ -46,9 +46,48 @@ for identity in ledger-api ledger-checkpoint; do
     sudo -u "$identity" test ! -w "$root/records"
 done
 [[ $(sudo ls -1 "$root/records" | wc -l) == 1 ]]
-psql -X -q -v ON_ERROR_STOP=1 -c 'UPDATE chain_head SET last_seq=1'
+# Independently compute a committed INR pair using PostgreSQL's pgcrypto as the test oracle.
+psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+\getenv signing_key LEDGER_HMAC_KEY
+BEGIN;
+CREATE EXTENSION pgcrypto;
+INSERT INTO users VALUES (gen_random_uuid(), now()) RETURNING id AS user_id \gset
+INSERT INTO accounts (id, account_type, currency) VALUES (gen_random_uuid(),'wallet','INR')
+RETURNING id AS wallet_id \gset
+INSERT INTO wallets(account_id,currency,user_id) VALUES (:'wallet_id','INR',:'user_id');
+SELECT account_id AS funding_id FROM funding_accounts WHERE currency='INR' \gset
+INSERT INTO transactions(id,type,currency,reference_id,request_fingerprint,created_at)
+VALUES(gen_random_uuid(),'deposit','INR','checkpoint-ci',decode(repeat('00',32),'hex'),now())
+RETURNING id AS tx_id \gset
+SELECT gen_random_uuid() AS debit_id, gen_random_uuid() AS credit_id \gset
+\set stamp '2026-11-01T12:01:02.120000Z'
+WITH fields(seq,id,kind,account,dir) AS (
+  VALUES (1,:'debit_id','funding',:'funding_id','D'),(2,:'credit_id','wallet',:'wallet_id','C')
+), canonical AS (
+  SELECT *,convert_to(concat_ws('|','v1','1',seq,id,:'tx_id',kind,account,dir,125,'INR',:'stamp'),'UTF8') AS bytes
+  FROM fields
+), debit AS (
+  SELECT *,decode(repeat('00',32),'hex') AS prev FROM canonical WHERE seq=1
+), pair AS (
+  SELECT * FROM debit UNION ALL
+  SELECT c.*,hmac(d.prev || d.bytes,decode(:'signing_key','base64'),'sha256') FROM canonical c,debit d WHERE c.seq=2
+)
+INSERT INTO ledger_entries(id,transaction_id,account_id,direction,amount,chain_seq,
+                           prev_hash,entry_hash,format_version,key_id,created_at)
+SELECT id::uuid,:'tx_id',account::uuid,dir,125,seq,prev,
+       hmac(prev || bytes,decode(:'signing_key','base64'),'sha256'),1,1,:'stamp' FROM pair;
+UPDATE accounts SET stored_balance=125 WHERE id=:'wallet_id';
+UPDATE accounts SET stored_balance=-125 WHERE id=:'funding_id';
+UPDATE chain_head SET last_seq=2,last_hash=(SELECT entry_hash FROM ledger_entries WHERE chain_seq=2);
+COMMIT;
+SQL
+run_worker run
+run_worker run
+[[ $(sudo ls -1 "$root/records" | wc -l) == 2 ]]
+sudo -u ledger-api grep -q '^2|' "$root/records/0000000001.anchor"
+psql -X -q -v ON_ERROR_STOP=1 -c 'UPDATE ledger_entries SET amount=126 WHERE chain_seq=2'
 if run_worker run; then
-    echo "Expected refusal of inconsistent ledger head" >&2
+    echo "Expected refusal of a changed checkpointed entry" >&2
     exit 1
 fi
-[[ $(sudo ls -1 "$root/records" | wc -l) == 1 ]]
+[[ $(sudo ls -1 "$root/records" | wc -l) == 2 ]]
