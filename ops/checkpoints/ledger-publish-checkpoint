@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/java \
+  -Dloader.main=io.github.oct8hacker.ledger.chain.CheckpointPublisher \
+  -cp /opt/ledger/ledger.jar org.springframework.boot.loader.launch.PropertiesLauncher

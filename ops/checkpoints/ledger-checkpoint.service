@@ -1,0 +1,9 @@
+[Unit]
+Description=Verify the ledger and publish a committed checkpoint
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ledger-checkpoint
+EnvironmentFile=/etc/ledger/checkpoint.env
+ExecStart=/usr/bin/java -Dloader.main=io.github.oct8hacker.ledger.chain.CheckpointWriter -cp /opt/ledger/ledger.jar org.springframework.boot.loader.launch.PropertiesLauncher run
