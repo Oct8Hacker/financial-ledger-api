@@ -7,9 +7,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.oct8hacker.ledger.api.PostingResponseRenderer.CreditEntry;
+import io.github.oct8hacker.ledger.api.PostingResponseRenderer.Success;
+import io.github.oct8hacker.ledger.api.PostingResponseRenderer.TransactionValues;
 import io.github.oct8hacker.ledger.idempotency.StoredResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -17,7 +24,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,6 +35,14 @@ import tools.jackson.databind.json.JsonMapper;
 @Import({PostingResponseRenderer.class, PostingResponseRendererTest.ResponseController.class})
 class PostingResponseRendererTest {
     private static final String PATH = "/test/reference-id-reused";
+    private static final String SUCCESS_PATH = "/test/posting/{type}/{outcome}";
+    private static final UUID TRANSACTION_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
+    private static final UUID DEBIT_ACCOUNT = UUID.fromString("550e8400-e29b-41d4-a716-446655440001");
+    private static final UUID CREDIT_ACCOUNT = UUID.fromString("550e8400-e29b-41d4-a716-446655440002");
+    private static final TransactionValues TRANSACTION =
+            new TransactionValues(TRANSACTION_ID, "Order_01", Instant.parse("2026-11-29T04:23:05.123456Z"), "INR");
+    private static final CreditEntry CREDIT = new CreditEntry(CREDIT_ACCOUNT, 3_000_000_000L);
+
     @Autowired
     private PostingResponseRenderer renderer;
 
@@ -60,6 +77,52 @@ class PostingResponseRendererTest {
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "deposit, CREATED, 201",
+        "deposit, REFERENCE_REPLAY, 200",
+        "transfer, CREATED, 201",
+        "transfer, REFERENCE_REPLAY, 200"
+    })
+    void rendersAndWritesPostingSuccess(String type, Success outcome, int expectedStatus) throws Exception {
+        boolean transfer = type.equals("transfer");
+        StoredResponse response = renderSuccess(renderer, type, outcome);
+        String location = transfer && expectedStatus == 201 ? "/v1/transfers/" + TRANSACTION_ID : null;
+        assertThat(response.status()).isEqualTo(expectedStatus);
+        assertThat(response.location()).isEqualTo(location);
+
+        JsonNode body = json.readTree(response.body());
+        assertThat(body.path("id").asText()).isEqualTo(TRANSACTION_ID.toString());
+        assertThat(body.path("type").asText()).isEqualTo(type);
+        assertThat(body.path("reference_id").asText()).isEqualTo("Order_01");
+        assertThat(body.path("created_at").asText()).isEqualTo("2026-11-29T04:23:05.123456Z");
+        assertThat(body.path("currency").asText()).isEqualTo("INR");
+        assertThat(body.path("amount").isIntegralNumber()).isTrue();
+        assertThat(body.path("amount").longValue()).isEqualTo(3_000_000_000L);
+        if (transfer) {
+            assertThat(body.size()).isEqualTo(8);
+            assertThat(body.path("source_wallet_id").asText()).isEqualTo(DEBIT_ACCOUNT.toString());
+            assertThat(body.path("destination_wallet_id").asText()).isEqualTo(CREDIT_ACCOUNT.toString());
+        } else {
+            assertThat(body.size()).isEqualTo(7);
+            assertThat(body.path("wallet_id").asText()).isEqualTo(CREDIT_ACCOUNT.toString());
+        }
+
+        ResultMatcher locationHeader = location == null
+                ? header().doesNotExist(HttpHeaders.LOCATION)
+                : header().string(HttpHeaders.LOCATION, location);
+        mvc.perform(get(SUCCESS_PATH, type, outcome.name()))
+                .andExpect(status().is(expectedStatus))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(content().bytes(response.body()))
+                .andExpect(locationHeader);
+    }
+
+    private static StoredResponse renderSuccess(PostingResponseRenderer renderer, String type, Success outcome) {
+        return type.equals("deposit") ? renderer.deposit(outcome, TRANSACTION, CREDIT)
+                : renderer.transfer(outcome, TRANSACTION, DEBIT_ACCOUNT, CREDIT);
+    }
+
     @RestController
     static class ResponseController {
         private final PostingResponseRenderer renderer;
@@ -71,6 +134,11 @@ class PostingResponseRendererTest {
         @GetMapping(PATH)
         ResponseEntity<byte[]> referenceIdReused() {
             return StoredResponseHttpAdapter.toResponseEntity(renderer.referenceIdReused());
+        }
+
+        @GetMapping(SUCCESS_PATH)
+        ResponseEntity<byte[]> success(@PathVariable String type, @PathVariable Success outcome) {
+            return StoredResponseHttpAdapter.toResponseEntity(renderSuccess(renderer, type, outcome));
         }
     }
 }
