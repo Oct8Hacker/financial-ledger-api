@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -33,8 +34,16 @@ class ClaimProblemDetailsTest {
         expectProblem("/test/claim/payload-mismatch", 422, "/problems/idempotency-key-reused");
     }
 
-    private void expectProblem(String path, int code, String type) throws Exception {
-        mvc.perform(post(path))
+    @Test
+    void mapsUnavailableToServiceUnavailable() throws Exception {
+        expectProblem("/test/claim/unavailable", 503, "/problems/idempotency-claim-unavailable")
+                .andExpect(jsonPath("$.title").value("Idempotency claim unavailable"))
+                .andExpect(jsonPath("$.detail").value(
+                        "The idempotency claim could not be acquired. Retry later with the same Idempotency-Key."));
+    }
+
+    private ResultActions expectProblem(String path, int code, String type) throws Exception {
+        return mvc.perform(post(path))
                 .andExpect(status().is(code))
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(code))
@@ -55,6 +64,11 @@ class ClaimProblemDetailsTest {
         @PostMapping("/test/claim/payload-mismatch")
         void payloadMismatch() {
             throw ClaimProblemDetails.toException(new ClaimResult.PayloadMismatch());
+        }
+
+        @PostMapping("/test/claim/unavailable")
+        void unavailable() {
+            throw ClaimProblemDetails.toException(new ClaimResult.Unavailable());
         }
     }
 }

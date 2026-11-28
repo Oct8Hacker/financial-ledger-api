@@ -21,6 +21,12 @@ public final class ClaimProblemDetails {
                 "Idempotency key reused", "This Idempotency-Key was already used with a different request payload.");
     }
 
+    public static ErrorResponseException toException(ClaimResult.Unavailable result) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "/problems/idempotency-claim-unavailable",
+                "Idempotency claim unavailable",
+                "The idempotency claim could not be acquired. Retry later with the same Idempotency-Key.");
+    }
+
     private static ErrorResponseException problem(HttpStatus status, String type, String title, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setType(URI.create(type));
