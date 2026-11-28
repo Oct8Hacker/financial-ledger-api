@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Acceptance check on the disposable Ubuntu CI runner and its throwaway PostgreSQL service only.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "Checkpoint acceptance check failed at line ${LINENO}" >&2' ERR
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 sudo groupadd ledger-readers
 for identity in ledger-archive ledger-checkpoint ledger-api; do
@@ -40,12 +41,15 @@ cd /opt/ledger
 run_worker init
 run_worker run
 record="$root/records/0000000000.anchor"
+sudo stat -c "%A %U:%G %n" "$root/records" "$record"
+sudo -u ledger-api id
+sudo -u ledger-checkpoint id
 sudo -u ledger-api test -r "$record"
 for identity in ledger-api ledger-checkpoint; do
     sudo -u "$identity" test ! -w "$record"
     sudo -u "$identity" test ! -w "$root/records"
 done
-[[ $(sudo ls -1 "$root/records" | wc -l) == 1 ]]
+[[ $(sudo find "$root/records" -maxdepth 1 -name "*.anchor" -printf x | wc -c) == 1 ]]
 # Independently compute a committed INR pair using PostgreSQL's pgcrypto as the test oracle.
 psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
 \getenv signing_key LEDGER_HMAC_KEY
@@ -83,11 +87,11 @@ COMMIT;
 SQL
 run_worker run
 run_worker run
-[[ $(sudo ls -1 "$root/records" | wc -l) == 2 ]]
+[[ $(sudo find "$root/records" -maxdepth 1 -name "*.anchor" -printf x | wc -c) == 2 ]]
 sudo -u ledger-api grep -q '^2|' "$root/records/0000000001.anchor"
 psql -X -q -v ON_ERROR_STOP=1 -c 'UPDATE ledger_entries SET amount=126 WHERE chain_seq=2'
 if run_worker run; then
     echo "Expected refusal of a changed checkpointed entry" >&2
     exit 1
 fi
-[[ $(sudo ls -1 "$root/records" | wc -l) == 2 ]]
+[[ $(sudo find "$root/records" -maxdepth 1 -name "*.anchor" -printf x | wc -c) == 2 ]]
