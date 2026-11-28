@@ -46,4 +46,14 @@ class JdbcIdempotencyRepository {
                 WHERE key_hash = ? AND fingerprint = ? AND status = 'in_progress' AND locked_until < now()
                 """, claim.ownerToken(), claim.keyHash(), claim.fp().hash()) == 1;
     }
+
+    boolean complete(Claim claim, StoredResponse response) {
+        return db.update("""
+                UPDATE idempotency_keys
+                SET status = 'completed', response_status = ?, response_body = ?,
+                    response_location = ?, completed_at = now()
+                WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'
+                """, response.status(), new String(response.body(), StandardCharsets.UTF_8),
+                response.location(), claim.keyHash(), claim.ownerToken()) == 1;
+    }
 }
