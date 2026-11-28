@@ -15,8 +15,9 @@ A single Java/Spring Boot service and PostgreSQL follow the accepted ADR-001. Th
 ~~~mermaid
 flowchart LR
     client["API client and skills"] --> api["HTTP validation and admin authorization"]
-    api --> idem["Idempotency coordination"]
+    api -->|Deposit or transfer| idem["Idempotency coordination"]
     idem --> posting["Deposit, transfer and reversal service"]
+    api -->|Admin reversal| posting
     posting --> append["Ledger append and HMAC"]
     posting --> db[("PostgreSQL")]
     append --> db
@@ -33,7 +34,7 @@ Database and checkpoint access sit behind provider interfaces (SE-6). The writer
 
 ## Logical ER model
 
-This combines SRS logical entities and ADR-004 metadata. P1 must review the physical schema and constraints.
+This combines SRS logical entities and ADR-004 metadata. The [W1 migration](../src/main/resources/db/migration/V2__ledger_schema.sql) defines the physical tables and constraints.
 
 ~~~mermaid
 erDiagram
@@ -79,11 +80,16 @@ erDiagram
         bigint chain_seq UK
         string direction
         bigint amount
-        bytes prev_hash
+        bytes prev_hash UK
         bytes entry_hash
         int format_version
         int key_id
         timestamp created_at
+    }
+    CHAIN_HEAD {
+        smallint id PK
+        bigint last_seq
+        bytes last_hash
     }
     IDEMPOTENCY_RECORD {
         bytes key_hash PK
@@ -105,15 +111,15 @@ erDiagram
     }
 ~~~
 
-An account specializes as exactly one wallet or funding account. Each wallet has one owner and a unique owner/currency pair. Each funding currency is unique. Stored balances use credits minus debits per the corrected SRS. Customer balances are nonnegative. Each v1 money movement has exactly two entries. Deposits/transfers carry permanently unique reference_id values. A nullable UNIQUE foreign key original_transfer_id enforces at most one reversal per original transfer (LD-4); eligibility checks require the original to be a transfer, not a reversal.
+An account specializes as exactly one wallet or funding account. Each wallet has one owner and a unique owner/currency pair. Each funding currency is unique. Stored balances use credits minus debits per the corrected SRS. Customer balances are nonnegative. The unique pair (transaction_id, direction) permits at most one debit and one credit. W3 and W5 write both entries for the same amount and currency in one transaction. W6 verifies the pair during reconciliation. Deposits/transfers carry permanently unique reference_id values. A nullable UNIQUE foreign key original_transfer_id enforces at most one reversal per original transfer (LD-4); eligibility checks require the original to be a transfer, not a reversal.
 
 Currency and account_type are immutable ACCOUNT fields fixed at creation, read through account_id when hashing and verifying an entry (LD-2, LD-5). ACCOUNT.created_at supplies the wallet creation time; USER, TRANSACTION and LEDGER_ENTRY each persist their own created_at. The application sets ledger timestamps and truncates to microseconds before persistence and hashing, rather than using DEFAULT now().
 
-IDEMPOTENCY_RECORD maps to ADR-003's idempotency_keys. The response fields retain the status, exact body and optional Location header; completed_at is null until completion. request_fingerprint supports permanent reference comparison. The optional transaction association on an idempotency record represents successful outcomes and reference replays only, not a database foreign key in either direction. Rejections and in-progress claims have no resulting transaction. Checkpoints have logical references only because they live outside PostgreSQL. Genesis has no entry. Schema details need P1 review.
+IDEMPOTENCY_RECORD maps to ADR-003's idempotency_keys. The response fields retain the status, exact body and optional Location header; completed_at is null until completion. request_fingerprint supports permanent reference comparison. The optional transaction association on an idempotency record represents successful outcomes and reference replays only, not a database foreign key in either direction. Rejections and in-progress claims have no resulting transaction. Checkpoints have logical references only because they live outside PostgreSQL. CHAIN_HEAD holds the current tip in one row (id = 1). At genesis, last_seq is zero and last_hash is 32 zero bytes. The tip has no foreign key to an entry.
 
 ## Posting sequence for P1/P2 review
 
-This diagram is still a draft for review. The decisions it follows were accepted in PR #41: ADR-003's claim-first flow and the lock order endorsed in ADR-002 section 2. Validation includes the SRS balance and reversal eligibility checks.
+This sequence follows the [agreed posting-service interface](design/posting-service-interface.md) for a validated deposit or transfer whose caller acquired the claim.
 
 ~~~mermaid
 sequenceDiagram
@@ -127,31 +133,43 @@ sequenceDiagram
     I->>P: Execute as claim owner
     P->>D: Begin posting transaction at Read Committed
     P->>D: Lock affected accounts in UUID order
-    P->>D: Lock chain head
-    P->>D: Check reference and business rules
-    alt New valid posting
-        P->>D: Insert transaction, append entries, update balances and head
-        P->>P: Prepare 201 response
-    else Existing reference with same fingerprint
-        P->>P: Prepare 200 with original transaction, no posting
-    else Business rejection
-        P->>P: Prepare 422, no entries or balance changes, head unchanged
+    alt Missing account
+        P->>P: Prepare 404
+    else Accounts found
+        P->>D: Lock chain head and look up reference
+        alt Same reference and fingerprint
+            P->>P: Prepare 200 from original transaction
+        else Reference conflict or failed business rule
+            P->>P: Prepare 422
+        else New valid posting
+            P->>D: Insert transaction
+            P->>D: Append debit using locked head
+            P->>D: Append credit using debit hash
+            P->>D: Update balances
+            P->>D: Advance head to credit
+            P->>P: Prepare 201
+        end
     end
-    P->>D: Store response and completed status guarded by owner token
-    alt Ownership retained and no database failure
-        P->>D: Commit posting or completed rejection or reference replay
-        P-->>C: Return committed 201, 200 or 422
-    else Ownership lost or database failure
-        P->>D: Rollback whole transaction
-        P-->>I: Re-read key on lost ownership, otherwise resolve failure
+    P->>P: Render response once inside transaction
+    P->>D: Complete key with response under owner-token guard
+    alt Guard updates zero rows
+        P->>D: Roll back whole transaction
+        P-->>I: Re-read key and resolve ownership
+    else Guard succeeds
+        P->>D: COMMIT
+        alt Commit confirmed
+            P-->>C: Send stored status, body bytes and Location if present
+        else Connection lost during commit
+            P-->>C: Return 503 and retain claim for same-key retry
+        end
     end
 ~~~
 
 An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's stuck-key recovery rules (accepted in PR #41), not changes to the SRS.
 
-The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. If the key row is gone on any re-read, return to the claim step, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503, not 409 (ADR-003 section 4). Business rejection commits a completed 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). A database failure rolls back; only a known rollback permits guarded claim release. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
+The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. If the key row is gone on any re-read, return to the claim step, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503, not 409 (ADR-003 section 4). Business rejection commits a completed 404 or 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). After a known rollback, W3 retries only eligible database failures. On a terminal server error after a known rollback, W4 releases the claim under the owner-token guard. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
 
-This sequence describes keyed deposits and transfers. Reversals use the same account/head lock order and atomic ledger writes without an idempotency-key claim; P1 supplies the reversal eligibility and retry sequence. P1/P2 must confirm timeout and lease bounds.
+This sequence describes keyed deposits and transfers. Reversals use the same account/head lock order and atomic ledger writes without an idempotency-key claim; the admin endpoint calls reverse() directly. A missing original returns 404 before wallet locking. Once the accounts and head are locked, W3 checks reversal eligibility before writing. The load test will measure posting times against the lease (TBD-12).
 
 ## Reconciliation sequence owned by P4
 
