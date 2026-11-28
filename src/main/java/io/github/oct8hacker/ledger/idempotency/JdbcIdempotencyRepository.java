@@ -63,4 +63,11 @@ class JdbcIdempotencyRepository {
                 WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'
                 """, claim.keyHash(), claim.ownerToken()) == 1;
     }
+
+    void deleteExpired() {
+        db.update("""
+                DELETE FROM idempotency_keys
+                WHERE created_at < now() - interval '24 hours'
+                """);
+    }
 }

@@ -4,9 +4,11 @@ import java.time.ZoneOffset;
 import java.util.TimeZone;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /** Entry point of the Financial Ledger and Digital Wallet API. */
 @SpringBootApplication
+@EnableScheduling
 public class FinancialLedgerApiApplication {
 
     static {
