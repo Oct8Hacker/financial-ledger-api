@@ -2,6 +2,8 @@ package io.github.oct8hacker.ledger.idempotency;
 
 import java.util.Arrays;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -9,6 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class IdempotencyService {
+    private static final Logger LOG = LoggerFactory.getLogger(IdempotencyService.class);
     private static final int MAX_INSERT_ATTEMPTS = 3;
     private static final int MAX_TAKEOVER_ATTEMPTS = 3;
 
@@ -25,6 +28,17 @@ public class IdempotencyService {
     public ClaimResult claim(IdempotencyKey key, RequestFingerprint fingerprint) {
         var candidate = new Claim(key.hash(), UUID.randomUUID(), fingerprint);
         return transaction.execute(status -> claim(candidate));
+    }
+
+    public void release(Claim claim) {
+        try {
+            if (!Boolean.TRUE.equals(transaction.execute(status -> repository.deleteInProgress(claim)))) {
+                LOG.info("No owned in-progress idempotency claim to release");
+            }
+        } catch (RuntimeException ex) {
+            // Database errors can include row values. Keep the log message independent of the exception.
+            LOG.warn("Idempotency claim release transaction failed");
+        }
     }
 
     private ClaimResult claim(Claim candidate) {

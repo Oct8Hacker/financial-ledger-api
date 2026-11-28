@@ -56,4 +56,11 @@ class JdbcIdempotencyRepository {
                 """, response.status(), new String(response.body(), StandardCharsets.UTF_8),
                 response.location(), claim.keyHash(), claim.ownerToken()) == 1;
     }
+
+    boolean deleteInProgress(Claim claim) {
+        return db.update("""
+                DELETE FROM idempotency_keys
+                WHERE key_hash = ? AND owner_token = ? AND status = 'in_progress'
+                """, claim.keyHash(), claim.ownerToken()) == 1;
+    }
 }
