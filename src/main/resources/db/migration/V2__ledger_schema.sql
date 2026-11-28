@@ -3,8 +3,9 @@
 --
 -- Two database roles:
 --   * the owner role runs Flyway and owns every table;
---   * the application role (${app_user}, created in beforeMigrate.sql) gets only the grants at the
---     end of this file. It can never update, delete or truncate ledger entries or transactions
+--   * the application role (${app_user}, created by AppRoleProvisioner before every migrate) gets
+--     only the grants at the end of this file. Its name is checked to be a plain lower-case
+--     identifier before Flyway substitutes it here, and it is quoted as well. It can never update, delete or truncate ledger entries or transactions
 --     (FR-4.1), so the ledger is append-only even if the application has a bug.
 --
 -- Chain checkpoints are NOT stored here: ADR-004 keeps them outside PostgreSQL.
@@ -132,8 +133,11 @@ CREATE TABLE idempotency_keys (
     created_at         timestamptz NOT NULL DEFAULT now(),
     completed_at       timestamptz,
     CONSTRAINT idempotency_keys_status_shape CHECK (
-        (status = 'in_progress' AND response_status IS NULL AND completed_at IS NULL)
-        OR (status = 'completed' AND response_status IS NOT NULL AND completed_at IS NOT NULL)
+        (status = 'in_progress' AND response_status IS NULL AND response_body IS NULL
+            AND response_location IS NULL AND completed_at IS NULL)
+        -- A completed key keeps the exact response bytes for replay (FR-2.4, ADR-003 §3).
+        OR (status = 'completed' AND response_status IS NOT NULL AND response_body IS NOT NULL
+            AND completed_at IS NOT NULL)
     )
 );
 
@@ -161,16 +165,16 @@ INSERT INTO chain_head (id, last_seq, last_hash) VALUES (1, 0, decode(repeat('00
 -- UPDATE, DELETE or TRUNCATE on ledger_entries or transactions (FR-4.1, ADR-004).
 -- ---------------------------------------------------------------------------------------------
 
-GRANT USAGE ON SCHEMA public TO ${app_user};
+GRANT USAGE ON SCHEMA public TO "${app_user}";
 
-GRANT SELECT, INSERT ON users, wallets TO ${app_user};
-GRANT SELECT, INSERT ON accounts TO ${app_user};
+GRANT SELECT, INSERT ON users, wallets TO "${app_user}";
+GRANT SELECT, INSERT ON accounts TO "${app_user}";
 -- Only the balance may change; type, currency and creation time are fixed (ADR-004).
 -- This column privilege also allows SELECT ... FOR UPDATE on accounts (ADR-002 §2).
-GRANT UPDATE (stored_balance) ON accounts TO ${app_user};
-GRANT SELECT ON funding_accounts TO ${app_user};
+GRANT UPDATE (stored_balance) ON accounts TO "${app_user}";
+GRANT SELECT ON funding_accounts TO "${app_user}";
 
-GRANT SELECT, INSERT ON transactions, ledger_entries TO ${app_user};
-GRANT SELECT, UPDATE ON chain_head TO ${app_user};
+GRANT SELECT, INSERT ON transactions, ledger_entries TO "${app_user}";
+GRANT SELECT, UPDATE ON chain_head TO "${app_user}";
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON idempotency_keys TO ${app_user};
+GRANT SELECT, INSERT, UPDATE, DELETE ON idempotency_keys TO "${app_user}";

@@ -231,6 +231,23 @@ class LedgerSchemaTest {
     }
 
     @Test
+    void aCompletedKeyMustKeepItsResponseBody() {
+        // Without the body, a replay could not return the original bytes (FR-2.4, ADR-003 §3).
+        assertRejected("INSERT INTO idempotency_keys (key_hash, fingerprint, status, owner_token, locked_until, "
+                + "response_status, completed_at) VALUES (" + hash(5) + ", " + hash(6) + ", 'completed', "
+                + "gen_random_uuid(), now(), 201, now())",
+                CHECK_VIOLATION);
+    }
+
+    @Test
+    void aKeyInProgressHasNoResponseYet() {
+        assertRejected("INSERT INTO idempotency_keys (key_hash, fingerprint, status, owner_token, locked_until, "
+                + "response_body) VALUES (" + hash(7) + ", " + hash(8) + ", 'in_progress', gen_random_uuid(), "
+                + "now(), '{}')",
+                CHECK_VIOLATION);
+    }
+
+    @Test
     void applicationCanClaimCompleteAndExpireKeys() {
         jdbc.update("INSERT INTO idempotency_keys (key_hash, fingerprint, status, owner_token, locked_until) "
                 + "VALUES (" + hash(3) + ", " + hash(4) + ", 'in_progress', gen_random_uuid(), "
