@@ -5,6 +5,7 @@ import static io.github.oct8hacker.ledger.api.MoneyMovementBody.field;
 import static io.github.oct8hacker.ledger.api.MoneyMovementBody.problem;
 
 import io.github.oct8hacker.ledger.idempotency.IdempotencyKey;
+import io.github.oct8hacker.ledger.idempotency.RequestFingerprint;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -41,5 +42,10 @@ public record DepositRequest(UUID walletId, IdempotencyKey key, int amount, Stri
                     "One or more deposit fields are invalid.", errors);
         }
         return new DepositRequest(UUID.fromString(walletId), parsedKey, amount, referenceId);
+    }
+
+    public RequestFingerprint fingerprint() {
+        return RequestFingerprint.fromValidatedRequest("POST", "/v1/wallets/" + walletId + "/deposits",
+                Map.of("amount", amount, "reference_id", referenceId));
     }
 }

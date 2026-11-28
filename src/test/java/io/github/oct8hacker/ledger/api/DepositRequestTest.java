@@ -1,5 +1,6 @@
 package io.github.oct8hacker.ledger.api;
 
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -7,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
+import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,6 +31,7 @@ class DepositRequestTest {
     private static final String PATH = "/v1/wallets/{walletId}/deposits";
     private static final String UUID = "550e8400-e29b-41d4-a716-446655440000";
     private static final String BODY = "{\"amount\":100000000,\"reference_id\":\"Deposit_1-USD\"}";
+    private static final String FINGERPRINT = "036a7dfa67ae7f0dd7e8060f4b9a0d43786867641b4a1b8065d12d1bd079f5c8";
 
     @Autowired
     private MockMvc mvc;
@@ -39,6 +43,24 @@ class DepositRequestTest {
                 .andExpect(jsonPath("$.walletId").value(UUID))
                 .andExpect(jsonPath("$.amount").value(100_000_000))
                 .andExpect(jsonPath("$.referenceId").value("Deposit_1-USD"));
+    }
+
+    @Test
+    void fingerprintsCanonicalRequest() throws Exception {
+        mvc.perform(request(BODY)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fingerprint").value(FINGERPRINT));
+        mvc.perform(request(UUID.toUpperCase(Locale.ROOT), BODY)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fingerprint").value(FINGERPRINT));
+        mvc.perform(request("{ \"reference_id\" : \"Deposit_1-USD\", \"amount\" : 100000000 }\n"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fingerprint").value(FINGERPRINT));
+    }
+
+    @Test
+    void changingWalletPathIdChangesFingerprint() throws Exception {
+        mvc.perform(request("550e8400-e29b-41d4-a716-446655440001", BODY)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fingerprint").isNotEmpty())
+                .andExpect(jsonPath("$.fingerprint").value(not(FINGERPRINT)));
     }
 
     @ParameterizedTest
@@ -114,7 +136,11 @@ class DepositRequestTest {
     }
 
     private static MockHttpServletRequestBuilder request(String body) {
-        return post(PATH, UUID).header(IdempotencyKeyHeader.NAME, UUID)
+        return request(UUID, body);
+    }
+
+    private static MockHttpServletRequestBuilder request(String walletId, String body) {
+        return post(PATH, walletId).header(IdempotencyKeyHeader.NAME, UUID)
                 .contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
@@ -135,7 +161,8 @@ class DepositRequestTest {
             DepositRequest deposit = DepositRequest.parse(walletId, request.getHeader(IdempotencyKeyHeader.NAME),
                     request.getContentType(), request.getInputStream());
             return Map.of("walletId", deposit.walletId(), "amount", deposit.amount(),
-                    "referenceId", deposit.referenceId());
+                    "referenceId", deposit.referenceId(),
+                    "fingerprint", HexFormat.of().formatHex(deposit.fingerprint().hash()));
         }
     }
 }
