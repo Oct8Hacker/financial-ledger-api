@@ -41,13 +41,22 @@ cd /opt/ledger
 run_worker init
 run_worker run
 record="$root/records/0000000000.anchor"
-sudo stat -c "%A %U:%G %n" "$root/records" "$record"
-sudo -u ledger-api id
-sudo -u ledger-checkpoint id
-sudo -u ledger-api test -r "$record"
 for identity in ledger-api ledger-checkpoint; do
-    sudo -u "$identity" test ! -w "$record"
-    sudo -u "$identity" test ! -w "$root/records"
+    sudo -u "$identity" /usr/bin/python3 - "$record" <<'PY'
+import os
+from pathlib import Path
+import sys
+
+record = Path(sys.argv[1])
+assert record.read_bytes().startswith(b"0|null|"), "reader could not read genesis"
+for path, flags in [(record, os.O_WRONLY), (record.parent / "unexpected.anchor", os.O_CREAT | os.O_EXCL | os.O_WRONLY)]:
+    try:
+        fd = os.open(path, flags, 0o600)
+    except PermissionError:
+        continue
+    os.close(fd)
+    raise AssertionError(f"unexpected write access: {path}")
+PY
 done
 [[ $(sudo find "$root/records" -maxdepth 1 -name "*.anchor" -printf x | wc -c) == 1 ]]
 # Independently compute a committed INR pair using PostgreSQL's pgcrypto as the test oracle.
