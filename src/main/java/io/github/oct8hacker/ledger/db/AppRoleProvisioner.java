@@ -19,7 +19,7 @@ import org.flywaydb.core.api.callback.Event;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 
 /**
- * Provisions the application's own database role before every Flyway migrate (W1, FR-4.1).
+ * Provisions and checks the application's own database role around every Flyway migrate (W1, FR-4.1).
  *
  * <p>Flyway runs as the owner role. The running application connects as a second, restricted role
  * that owns nothing and only gets the grants in {@code V2__ledger_schema.sql}. This callback:
@@ -35,6 +35,13 @@ import org.flywaydb.core.api.configuration.FluentConfiguration;
  *       migration role itself, a superuser, a role with CREATEDB, CREATEROLE, REPLICATION or
  *       BYPASSRLS, a role that cannot log in, a member of another role, or an owner of this database or
  *       of anything in it. Granting the ledger tables to such a role would defeat FR-4.1;</li>
+ *   <li>refuses to continue if the role can change ledger history: UPDATE (on any column), DELETE,
+ *       TRUNCATE or TRIGGER on {@code ledger_entries} or {@code transactions}, or DELETE, TRUNCATE,
+ *       TRIGGER or UPDATE of anything but {@code stored_balance} on {@code accounts}. These are the
+ *       role's effective privileges, so a direct grant, a grant to PUBLIC and a default privilege all
+ *       count. They are checked before the migrations (an existing database may carry a stray grant
+ *       that V2's additive grants would not remove) and again after them (a default privilege applies
+ *       when the tables are created);</li>
  *   <li>grants the role CONNECT on the database being migrated.</li>
  * </ul>
  *
@@ -51,6 +58,23 @@ public final class AppRoleProvisioner implements Callback {
     static final String ROLE_PLACEHOLDER = "app_user";
 
     private static final String DUPLICATE_OBJECT = "42710";
+
+    /**
+     * Privilege checks that must all be false for the application role. Each query binds the role name
+     * to every {@code ?} and is run only when its table exists.
+     */
+    private static final List<ForbiddenWrite> FORBIDDEN_WRITES = List.of(
+            new ForbiddenWrite("ledger_entries",
+                    "SELECT has_table_privilege(?, 'public.ledger_entries', 'DELETE, TRUNCATE, TRIGGER')"
+                            + " OR has_any_column_privilege(?, 'public.ledger_entries', 'UPDATE')"),
+            new ForbiddenWrite("transactions",
+                    "SELECT has_table_privilege(?, 'public.transactions', 'DELETE, TRUNCATE, TRIGGER')"
+                            + " OR has_any_column_privilege(?, 'public.transactions', 'UPDATE')"),
+            new ForbiddenWrite("accounts",
+                    "SELECT has_table_privilege(?, 'public.accounts', 'DELETE, TRUNCATE, TRIGGER')"
+                            + " OR EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.accounts'::regclass"
+                            + " AND attnum > 0 AND NOT attisdropped AND attname <> 'stored_balance'"
+                            + " AND has_column_privilege(?, attrelid, attnum, 'UPDATE'))"));
 
     private final String roleName;
     private final String password;
@@ -81,7 +105,7 @@ public final class AppRoleProvisioner implements Callback {
 
     @Override
     public boolean supports(Event event, Context context) {
-        return event == Event.BEFORE_MIGRATE;
+        return event == Event.BEFORE_MIGRATE || event == Event.AFTER_MIGRATE;
     }
 
     @Override
@@ -92,7 +116,12 @@ public final class AppRoleProvisioner implements Callback {
     @Override
     public void handle(Event event, Context context) {
         try {
-            provision(context.getConnection());
+            Connection connection = context.getConnection();
+            if (event == Event.BEFORE_MIGRATE) {
+                provision(connection);
+            } else {
+                verifyRestricted(connection);
+            }
         } catch (SQLException ex) {
             throw new FlywayException("Could not provision the application database role " + roleName
                     + " (SQLState " + ex.getSQLState() + ")", ex);
@@ -163,6 +192,31 @@ public final class AppRoleProvisioner implements Callback {
                 + "UNION ALL SELECT 1 FROM pg_namespace WHERE nspowner = ?::oid", role.oid, role.oid)) {
             throw refuse("it owns a schema, table or other relation in this database");
         }
+        for (ForbiddenWrite check : FORBIDDEN_WRITES) {
+            if (tableExists(connection, check.table()) && queryBoolean(connection, check.sql(), roleName)) {
+                throw refuse("it can change " + check.table() + " (UPDATE, DELETE, TRUNCATE or TRIGGER privilege;"
+                        + " only INSERT and SELECT are allowed, plus UPDATE of accounts.stored_balance)."
+                        + " Revoke the extra privilege");
+            }
+        }
+    }
+
+    private static boolean tableExists(Connection connection, String table) throws SQLException {
+        return queryBoolean(connection, "SELECT to_regclass(?) IS NOT NULL", "public." + table);
+    }
+
+    /** Runs a one-column boolean query, binding every parameter to {@code value}. */
+    private static boolean queryBoolean(Connection connection, String sql, String value) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            long parameters = sql.chars().filter(c -> c == '?').count();
+            for (int i = 1; i <= parameters; i++) {
+                statement.setString(i, value);
+            }
+            try (ResultSet rows = statement.executeQuery()) {
+                rows.next();
+                return rows.getBoolean(1);
+            }
+        }
     }
 
     private FlywayException refuse(String reason) {
@@ -221,6 +275,9 @@ public final class AppRoleProvisioner implements Callback {
         try (Statement statement = connection.createStatement()) {
             statement.execute(sql);
         }
+    }
+
+    private record ForbiddenWrite(String table, String sql) {
     }
 
     private record RoleFlags(long oid, boolean superuser, boolean createDb, boolean createRole,

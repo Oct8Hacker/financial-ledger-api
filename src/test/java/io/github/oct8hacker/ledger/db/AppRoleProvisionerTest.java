@@ -5,42 +5,41 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * W1: provisioning the application's database role (FR-4.1, PR #46 review).
+ * W1: provisioning and checking the application's database role (FR-4.1, PR #46 review).
  *
- * <p>Each test migrates its own scratch database on the test server as the owner role, the way the
- * application does at startup, and drops it afterwards. Role names and passwords here are throwaway
- * test values.
+ * <p>Each test migrates its own scratch databases on the test server as the owner role, the way the
+ * application does at startup. Every scratch database and role gets a name unique to this test run,
+ * and only what this test created is dropped afterwards, so concurrent runs on one server and
+ * unrelated databases are never touched. Role names and passwords here are throwaway test values.
  */
 @SpringBootTest
 @ActiveProfiles("test")
 class AppRoleProvisionerTest {
 
-    private static final String ALT_DB = "ledger_w1_alt";
-    private static final String SECOND_DB = "ledger_w1_second";
-    private static final String REJECT_DB = "ledger_w1_reject";
-    private static final List<String> DATABASES = List.of(ALT_DB, SECOND_DB, REJECT_DB);
-
-    private static final String ALT_ROLE = "ledger_w1_alt_role";
-    private static final String PRIVILEGED_ROLE = "ledger_w1_privileged";
-    private static final String MEMBER_ROLE = "ledger_w1_member";
-    private static final List<String> ROLES = List.of(ALT_ROLE, PRIVILEGED_ROLE, MEMBER_ROLE);
-
     /** A test password with every character that broke the old text-substituted SQL callback. */
     private static final String PUNCTUATED_PASSWORD = "it's a \"test\"; -- $$ \\ %L ${x} pass'word";
+    private static final String TEST_PASSWORD = "unused_test_password";
+
+    /** Unique to this test (JUnit creates a new instance per test method). */
+    private final String run = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    private final List<String> createdDatabases = new ArrayList<>();
+    private final List<String> createdRoles = new ArrayList<>();
 
     @Value("${spring.datasource.url}")
     private String testDbUrl;
@@ -57,15 +56,15 @@ class AppRoleProvisionerTest {
     @Value("${spring.flyway.password}")
     private String ownerPassword;
 
-    @BeforeEach
+    /** Drops only the databases and roles this test created, databases first (they hold the grants). */
     @AfterEach
-    void dropScratchDatabasesAndRoles() throws SQLException {
+    void dropWhatThisTestCreated() throws SQLException {
         try (Connection owner = DriverManager.getConnection(testDbUrl, ownerUser, ownerPassword);
                 Statement statement = owner.createStatement()) {
-            for (String database : DATABASES) {
+            for (String database : createdDatabases) {
                 statement.execute("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
             }
-            for (String role : ROLES) {
+            for (String role : createdRoles) {
                 statement.execute("DROP ROLE IF EXISTS " + role);
             }
         }
@@ -73,33 +72,44 @@ class AppRoleProvisionerTest {
 
     @Test
     void createsANonDefaultRoleWithAPunctuatedPassword() throws SQLException {
-        createDatabase(ALT_DB);
+        String database = newDatabase("alt");
+        String role = newRoleName("alt");
 
-        migrate(ALT_DB, ALT_ROLE, PUNCTUATED_PASSWORD);
+        migrate(database, role, PUNCTUATED_PASSWORD);
 
-        try (Connection app = DriverManager.getConnection(urlFor(ALT_DB), ALT_ROLE, PUNCTUATED_PASSWORD)) {
-            assertThat(queryString(app, "SELECT current_user")).isEqualTo(ALT_ROLE);
+        try (Connection app = DriverManager.getConnection(urlFor(database), role, PUNCTUATED_PASSWORD)) {
+            assertThat(queryString(app, "SELECT current_user")).isEqualTo(role);
             assertThat(queryString(app, "SELECT count(*) FROM funding_accounts")).isEqualTo("2");
             assertThatThrownBy(() -> execute(app, "UPDATE ledger_entries SET amount = 1"))
                     .isInstanceOf(SQLException.class)
                     .satisfies(ex -> assertThat(((SQLException) ex).getSQLState()).isEqualTo("42501"));
         }
-        try (Connection owner = ownerConnection(ALT_DB)) {
+        try (Connection owner = ownerConnection(database)) {
             assertThat(queryString(owner, "SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication "
-                    + "OR rolbypassrls FROM pg_roles WHERE rolname = '" + ALT_ROLE + "'")).isEqualTo("f");
+                    + "OR rolbypassrls FROM pg_roles WHERE rolname = '" + role + "'")).isEqualTo("f");
+            // Postcondition of a fresh migration: no way to change ledger history (FR-4.1).
+            for (String table : List.of("ledger_entries", "transactions")) {
+                assertThat(queryString(owner, "SELECT has_table_privilege('" + role + "', '" + table
+                        + "', 'DELETE, TRUNCATE, TRIGGER') OR has_any_column_privilege('" + role + "', '" + table
+                        + "', 'UPDATE')")).isEqualTo("f");
+            }
+            assertThat(queryString(owner, "SELECT string_agg(attname, ',') FROM pg_attribute "
+                    + "WHERE attrelid = 'accounts'::regclass AND attnum > 0 AND NOT attisdropped "
+                    + "AND has_column_privilege('" + role + "', attrelid, attnum, 'UPDATE')"))
+                    .isEqualTo("stored_balance");
         }
     }
 
     @Test
     void migratingAnotherDatabaseKeepsTheExistingRolesPassword() throws SQLException {
-        createDatabase(SECOND_DB);
+        String database = newDatabase("second");
 
         // Same role as the test database's, configured with a different password.
-        migrate(SECOND_DB, appUser, "a_different_test_password");
+        migrate(database, appUser, "a_different_test_password");
 
         // The application's existing credentials still work on the first database and on the new one.
         try (Connection first = DriverManager.getConnection(testDbUrl, appUser, appPassword);
-                Connection second = DriverManager.getConnection(urlFor(SECOND_DB), appUser, appPassword)) {
+                Connection second = DriverManager.getConnection(urlFor(database), appUser, appPassword)) {
             assertThat(queryString(first, "SELECT count(*) FROM funding_accounts")).isEqualTo("2");
             assertThat(queryString(second, "SELECT count(*) FROM funding_accounts")).isEqualTo("2");
         }
@@ -112,38 +122,81 @@ class AppRoleProvisionerTest {
 
     @Test
     void refusesTheMigrationRoleAsTheApplicationRole() throws SQLException {
-        createDatabase(REJECT_DB);
+        String database = newDatabase("owner");
 
-        assertThatThrownBy(() -> migrate(REJECT_DB, ownerUser, "unused_test_password"))
+        assertThatThrownBy(() -> migrate(database, ownerUser, TEST_PASSWORD))
                 .hasStackTraceContaining("migration (owner) role");
-        assertNoLedgerTables(REJECT_DB);
+        assertNoLedgerTables(database);
     }
 
     @Test
     void refusesAnExistingPrivilegedRole() throws SQLException {
-        createDatabase(REJECT_DB);
-        ownerExecute("CREATE ROLE " + PRIVILEGED_ROLE + " LOGIN CREATEDB PASSWORD 'unused_test_password'");
+        String database = newDatabase("priv");
+        String role = newRoleName("priv");
+        ownerExecute("CREATE ROLE " + role + " LOGIN CREATEDB PASSWORD '" + TEST_PASSWORD + "'");
 
-        assertThatThrownBy(() -> migrate(REJECT_DB, PRIVILEGED_ROLE, "unused_test_password"))
+        assertThatThrownBy(() -> migrate(database, role, TEST_PASSWORD))
                 .hasStackTraceContaining("CREATEDB");
-        assertNoLedgerTables(REJECT_DB);
+        assertNoLedgerTables(database);
     }
 
     @Test
     void refusesAnExistingRoleThatInheritsAnotherRolesPrivileges() throws SQLException {
-        createDatabase(REJECT_DB);
-        ownerExecute("CREATE ROLE " + MEMBER_ROLE + " LOGIN PASSWORD 'unused_test_password'");
-        ownerExecute("GRANT pg_write_all_data TO " + MEMBER_ROLE);
+        String database = newDatabase("member");
+        String role = newRoleName("member");
+        ownerExecute("CREATE ROLE " + role + " LOGIN PASSWORD '" + TEST_PASSWORD + "'");
+        ownerExecute("GRANT pg_write_all_data TO " + role);
 
-        assertThatThrownBy(() -> migrate(REJECT_DB, MEMBER_ROLE, "unused_test_password"))
+        assertThatThrownBy(() -> migrate(database, role, TEST_PASSWORD))
                 .hasStackTraceContaining("member of another role");
-        assertNoLedgerTables(REJECT_DB);
+        assertNoLedgerTables(database);
+    }
+
+    @Test
+    void refusesAStrayWriteGrantOnAnAlreadyMigratedDatabase() throws SQLException {
+        String database = newDatabase("stray");
+        String role = newRoleName("stray");
+        migrate(database, role, TEST_PASSWORD);
+
+        // A role that is otherwise restricted, with one column-level UPDATE on the ledger.
+        ownerExecute(database, "GRANT UPDATE (amount) ON ledger_entries TO " + role);
+        assertThatThrownBy(() -> migrate(database, role, TEST_PASSWORD))
+                .hasStackTraceContaining("it can change ledger_entries");
+
+        // A grant to PUBLIC counts as well.
+        ownerExecute(database, "REVOKE UPDATE (amount) ON ledger_entries FROM " + role);
+        ownerExecute(database, "GRANT DELETE ON transactions TO PUBLIC");
+        assertThatThrownBy(() -> migrate(database, role, TEST_PASSWORD))
+                .hasStackTraceContaining("it can change transactions");
+
+        // So does changing a fixed account column.
+        ownerExecute(database, "REVOKE DELETE ON transactions FROM PUBLIC");
+        ownerExecute(database, "GRANT UPDATE (currency) ON accounts TO " + role);
+        assertThatThrownBy(() -> migrate(database, role, TEST_PASSWORD))
+                .hasStackTraceContaining("it can change accounts");
+
+        // With the extra grant revoked, startup works again.
+        ownerExecute(database, "REVOKE UPDATE (currency) ON accounts FROM " + role);
+        migrate(database, role, TEST_PASSWORD);
+    }
+
+    @Test
+    void refusesADefaultPrivilegeThatGrantsLedgerWritesOnAFreshDatabase() throws SQLException {
+        String database = newDatabase("default");
+        String role = newRoleName("default");
+        ownerExecute("CREATE ROLE " + role + " LOGIN PASSWORD '" + TEST_PASSWORD + "'");
+        // Every table the owner creates in this database would give the role UPDATE.
+        ownerExecute(database, "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT UPDATE ON TABLES TO " + role);
+
+        // The check after the migrations catches it, so the application never starts with that role.
+        assertThatThrownBy(() -> migrate(database, role, TEST_PASSWORD))
+                .hasStackTraceContaining("it can change ledger_entries");
     }
 
     @Test
     void rejectsRoleNamesThatAreNotPlainIdentifiers() {
         for (String name : List.of("ledger_app\"; DROP TABLE accounts; --", "Ledger_App", "ledger-app", "", "1app")) {
-            assertThatThrownBy(() -> new AppRoleProvisioner(name, "unused_test_password"))
+            assertThatThrownBy(() -> new AppRoleProvisioner(name, TEST_PASSWORD))
                     .isInstanceOf(IllegalArgumentException.class);
         }
         assertThatThrownBy(() -> new AppRoleProvisioner("ledger_app", ""))
@@ -160,12 +213,39 @@ class AppRoleProvisionerTest {
         configuration.load().migrate();
     }
 
-    private void createDatabase(String database) throws SQLException {
+    /** Creates a scratch database with a name unique to this run; fails rather than reuse an existing one. */
+    private String newDatabase(String purpose) throws SQLException {
+        String database = "ledger_w1_" + purpose + "_" + run;
         ownerExecute("CREATE DATABASE " + database);
+        createdDatabases.add(database);
+        return database;
+    }
+
+    /**
+     * A role name unique to this run, checked to be unused and then owned by this test, whether the test
+     * creates the role itself or the provisioner creates it.
+     */
+    private String newRoleName(String purpose) throws SQLException {
+        String role = "ledger_w1_" + purpose + "_" + run;
+        try (Connection owner = DriverManager.getConnection(testDbUrl, ownerUser, ownerPassword);
+                PreparedStatement statement = owner.prepareStatement("SELECT 1 FROM pg_roles WHERE rolname = ?")) {
+            statement.setString(1, role);
+            try (ResultSet rows = statement.executeQuery()) {
+                assertThat(rows.next()).as("role %s already exists", role).isFalse();
+            }
+        }
+        createdRoles.add(role);
+        return role;
     }
 
     private void ownerExecute(String sql) throws SQLException {
         try (Connection owner = DriverManager.getConnection(testDbUrl, ownerUser, ownerPassword)) {
+            execute(owner, sql);
+        }
+    }
+
+    private void ownerExecute(String database, String sql) throws SQLException {
+        try (Connection owner = ownerConnection(database)) {
             execute(owner, sql);
         }
     }
