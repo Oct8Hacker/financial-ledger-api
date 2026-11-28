@@ -119,55 +119,70 @@ IDEMPOTENCY_RECORD maps to ADR-003's idempotency_keys. The response fields retai
 
 ## Posting sequence for P1/P2 review
 
-This sequence follows the [agreed posting-service interface](design/posting-service-interface.md) for a validated deposit or transfer whose caller acquired the claim.
+This sequence follows the [agreed posting-service interface](design/posting-service-interface.md) for a validated deposit or transfer whose caller acquired the claim. The known-rollback branch can occur at any database step with a confirmed rollback. A successful retry follows the guarded-completion path.
 
 ~~~mermaid
 sequenceDiagram
     participant C as Client
-    participant I as Idempotency service
-    participant P as Posting service
+    participant H as HTTP layer (W7)
+    participant I as Idempotency service (W4)
+    participant P as Posting service (W3)
     participant D as Database
-    C->>I: Validated request and key
+    C->>H: Request and key
+    H->>I: Validated request and key
     I->>D: Claim key in short transaction
     D-->>I: Claim committed
     I->>P: Execute as claim owner
-    P->>D: Begin posting transaction at Read Committed
-    P->>D: Lock affected accounts in UUID order
-    alt Missing account
-        P->>P: Prepare 404
-    else Accounts found
-        P->>D: Lock chain head and look up reference
-        alt Same reference and fingerprint
-            P->>P: Prepare 200 from original transaction
-        else Reference conflict or failed business rule
-            P->>P: Prepare 422
-        else New valid posting
-            P->>D: Insert transaction
-            P->>D: Append debit using locked head
-            P->>D: Append credit using debit hash
-            P->>D: Update balances
-            P->>D: Advance head to credit
-            P->>P: Prepare 201
+    alt Posting reaches guarded completion
+        P->>D: Begin posting transaction at Read Committed
+        P->>D: Lock affected accounts in UUID order
+        alt Missing account
+            P->>P: Prepare 404
+        else Accounts found
+            P->>D: Lock chain head and look up reference
+            alt Same reference and fingerprint
+                P->>P: Prepare 200 from original transaction
+            else Reference conflict or failed business rule
+                P->>P: Prepare 422
+            else New valid posting
+                P->>D: Insert transaction
+                P->>D: Append debit using locked head
+                P->>D: Append credit using debit hash
+                P->>D: Update balances
+                P->>D: Advance head to credit
+                P->>P: Prepare 201
+            end
         end
-    end
-    P->>P: Render response once inside transaction
-    P->>D: Complete key with response under owner-token guard
-    alt Guard updates zero rows
-        P->>D: Roll back whole transaction
-        P-->>I: Re-read key and resolve ownership
-    else Guard succeeds
-        P->>D: COMMIT
-        alt Commit confirmed
-            P-->>C: Send stored status, body bytes and Location if present
-        else Connection lost during commit
-            P-->>C: Return 503 and retain claim for same-key retry
+        P->>H: Render PostingOutcome inside transaction
+        H-->>P: StoredResponse
+        P->>D: Complete key under owner-token guard
+        alt Guard updates zero rows
+            P->>D: Roll back whole transaction
+            P-->>I: ClaimLostException (no posting retry)
+            I->>D: Re-read key for 409, replay or re-claim
+        else Guard succeeds
+            P->>D: COMMIT
+            alt Commit confirmed
+                P-->>H: Return original StoredResponse
+                H-->>C: Send stored status, body bytes and Location if present
+            else Connection lost during commit
+                P-->>H: Unknown commit outcome, retain claim
+                H-->>C: Return 503
+            end
         end
+    else Database failure with known rollback
+        P->>D: Roll back failed attempt
+        Note over P,D: Retry only 40P01 or 40001, same claim, at most 3 attempts
+        P-->>I: Terminal server error
+        I->>D: Release claim once under owner-token guard
+        I-->>H: Server error
+        H-->>C: Return 503 for timeout or retry exhaustion, 500 for unexpected reference_id uniqueness violation
     end
 ~~~
 
-An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's stuck-key recovery rules (accepted in PR #41), not changes to the SRS.
+The claim service returns Claimed, Replay, InProgress (409), PayloadMismatch (422), or Unavailable (503). It handles takeover and re-claims a vanished row internally, with at most three claim attempts. An in_progress key with a live lease yields 409 for any payload. An expired lease with the same fingerprint permits atomic owner-token takeover in a short transaction; a changed fingerprint still gets 409. If takeover loses a race, re-read the key. Completed keys replay the same fingerprint's result and reject changed payloads with 422. These are ADR-003's stuck-key recovery rules (accepted in PR #41), not changes to the SRS.
 
-The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. If the key row is gone on any re-read, return to the claim step, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503, not 409 (ADR-003 section 4). Business rejection commits a completed 404 or 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). After a known rollback, W3 retries only eligible database failures. On a terminal server error after a known rollback, W4 releases the claim under the owner-token guard. An unknown commit outcome leaves the claim intact for replay/recovery. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
+The final owner-token guard applies to all outcomes, including business rejections and reference replays. A zero-row update rolls back everything and re-reads the key, yielding 409 while the new owner is running or its completed result. If the key row is gone on any re-read, return to the claim step, with at most 3 claim attempts per request; if it is still missing after the third attempt, return 503, not 409 (ADR-003 section 4). Business rejection commits a completed 404 or 422 without a transaction row, entries, balance changes or head advancement (FR-2.10). After a known rollback, W3 retries only SQLStates 40P01 and 40001 with the same claim, for at most three attempts total. On a terminal server error after a known rollback, W4 releases the claim once under the owner-token guard. An unknown commit outcome returns 503 and keeps the claim. A same-key retry replays the stored response if the commit succeeded. Otherwise it returns 409 while the lease is live and can take over once the lease expires. Existing reference comparison precedes new-posting balance checks, so a valid reference replay cannot become an insufficient-funds rejection. All transaction inserts occur after the head lock to avoid a unique-reference-index/head lock cycle.
 
 This sequence describes keyed deposits and transfers. Reversals use the same account/head lock order and atomic ledger writes without an idempotency-key claim; the admin endpoint calls reverse() directly. A missing original returns 404 before wallet locking. Once the accounts and head are locked, W3 checks reversal eligibility before writing. The load test will measure posting times against the lease (TBD-12).
 
