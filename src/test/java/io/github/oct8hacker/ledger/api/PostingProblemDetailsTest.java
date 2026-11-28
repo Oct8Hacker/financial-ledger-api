@@ -25,16 +25,17 @@ class PostingProblemDetailsTest {
 
     @ParameterizedTest
     @CsvSource({
-        "posting-unavailable, Posting unavailable, "
+        "503, posting-unavailable, Posting unavailable, "
                 + "The posting could not be completed. Retry later with the same Idempotency-Key.",
-        "posting-outcome-unknown, Posting outcome unknown, "
-                + "The posting may have completed. Retry with the same Idempotency-Key to recover the result."
+        "503, posting-outcome-unknown, Posting outcome unknown, "
+                + "The posting may have completed. Retry with the same Idempotency-Key to recover the result.",
+        "500, posting-failed, Posting failed, The posting could not be completed."
     })
-    void returnsTransientPostingProblem(String type, String title, String detail) throws Exception {
+    void returnsPostingProblem(int code, String type, String title, String detail) throws Exception {
         mvc.perform(post("/test/{failure}", type))
-                .andExpect(status().isServiceUnavailable())
+                .andExpect(status().is(code))
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.status").value(code))
                 .andExpect(jsonPath("$.type").value("/problems/" + type))
                 .andExpect(jsonPath("$.title").value(title))
                 .andExpect(jsonPath("$.detail").value(detail))
@@ -52,6 +53,11 @@ class PostingProblemDetailsTest {
         @PostMapping("/test/posting-outcome-unknown")
         void commitOutcomeUnknown() {
             throw PostingProblemDetails.commitOutcomeUnknown();
+        }
+
+        @PostMapping("/test/posting-failed")
+        void postingFailed() {
+            throw PostingProblemDetails.postingFailed();
         }
     }
 }
