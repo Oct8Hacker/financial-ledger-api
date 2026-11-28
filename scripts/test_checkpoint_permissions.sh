@@ -99,8 +99,10 @@ run_worker run
 [[ $(sudo find "$root/records" -maxdepth 1 -name "*.anchor" -printf x | wc -c) == 2 ]]
 sudo -u ledger-api grep -q '^2|' "$root/records/0000000001.anchor"
 psql -X -q -v ON_ERROR_STOP=1 -c 'UPDATE ledger_entries SET amount=126 WHERE chain_seq=2'
-if run_worker run; then
-    echo "Expected refusal of a changed checkpointed entry" >&2
+status=0
+run_worker run || status=$?
+if [[ $status != 2 ]]; then
+    echo "Expected ledger integrity failure (exit 2), got $status" >&2
     exit 1
 fi
 [[ $(sudo find "$root/records" -maxdepth 1 -name "*.anchor" -printf x | wc -c) == 2 ]]

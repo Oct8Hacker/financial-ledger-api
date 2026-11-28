@@ -17,6 +17,12 @@ import io.github.oct8hacker.ledger.chain.CheckpointStore.Anchor;
 public final class CheckpointWriter {
     private CheckpointWriter() {}
 
+    private static final class IntegrityFailure extends IllegalStateException {
+        IntegrityFailure(String message) {
+            super(message);
+        }
+    }
+
     public static void main(String[] args) {
         try {
             if (args.length != 1 || !(args[0].equals("init") || args[0].equals("run"))) {
@@ -57,6 +63,9 @@ public final class CheckpointWriter {
                 publish(index, tip);
             }
             System.out.println("Latest retained checkpoint: " + tip.sequence() + " at " + tip.recordedAt());
+        } catch (IntegrityFailure failure) {
+            System.err.println("Checkpoint integrity failure: " + failure.getMessage());
+            System.exit(2);
         } catch (Exception failure) {
             // Driver exceptions can include connection details. Keep operator output free of credentials.
             System.err.println("Checkpoint failed (" + failure.getClass().getSimpleName()
@@ -86,14 +95,14 @@ public final class CheckpointWriter {
                             row.getTimestamp("created_at").toInstant());
                     if (row.getInt("format_version") != 1 || row.getInt("key_id") != 1
                             || !MessageDigest.isEqual(hash, row.getBytes("entry_hash"))) {
-                        throw new IllegalStateException("Invalid entry at " + seq);
+                        throw new IntegrityFailure("Invalid entry at " + seq);
                     }
                     if (seq == previous.sequence()) {
                         found = id.equals(previous.entryId()) && MessageDigest.isEqual(hash, hex.parseHex(tip.hash()));
                     } else {
                         if (!found || seq != Math.incrementExact(tip.sequence())
                                 || !MessageDigest.isEqual(prev, hex.parseHex(tip.hash()))) {
-                            throw new IllegalStateException("Broken checkpoint suffix at " + seq);
+                            throw new IntegrityFailure("Broken checkpoint suffix at " + seq);
                         }
                         tip = new Anchor(seq, id, hex.formatHex(hash), clock.instant());
                     }
@@ -104,7 +113,7 @@ public final class CheckpointWriter {
                 var row = query.executeQuery("SELECT last_seq,last_hash FROM chain_head WHERE id=1")) {
             if (!found || !row.next() || tip.sequence() != row.getLong(1)
                     || !MessageDigest.isEqual(hex.parseHex(tip.hash()), row.getBytes(2))) {
-                throw new IllegalStateException("Ledger head or retained anchor mismatch");
+                throw new IntegrityFailure("Ledger head or retained anchor mismatch");
             }
         }
         return tip;
