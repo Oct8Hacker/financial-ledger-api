@@ -78,6 +78,15 @@ public class PostingResponseRenderer {
                 "The source wallet has insufficient funds for this transfer."));
     }
 
+    /** Renders a missing account rejection decided inside posting (ADR-003 §4.5). */
+    public StoredResponse postingAccountNotFound() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
+                "An account required for this posting could not be found.");
+        problem.setType(URI.create("/problems/posting-account-not-found"));
+        problem.setTitle("Posting account not found");
+        return storedProblem(problem);
+    }
+
     private static ProblemDetail rejection(String type, String title, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, detail);
         problem.setType(URI.create(type));

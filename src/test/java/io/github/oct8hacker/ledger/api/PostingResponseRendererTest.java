@@ -146,10 +146,29 @@ class PostingResponseRendererTest {
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION));
     }
 
+    @Test
+    void rendersAndWritesMissingPostingAccount() throws Exception {
+        StoredResponse response = renderer.postingAccountNotFound();
+        assertThat(response.status()).isEqualTo(404);
+        assertThat(response.location()).isNull();
+
+        mvc.perform(get(REJECTION_PATH, "posting-account-not-found"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().bytes(response.body()))
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$.type").value("/problems/posting-account-not-found"))
+                .andExpect(jsonPath("$.title").value("Posting account not found"))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").value("An account required for this posting could not be found."))
+                .andExpect(header().doesNotExist(HttpHeaders.LOCATION));
+    }
+
     private static StoredResponse renderRejection(PostingResponseRenderer renderer, String reason) {
         return switch (reason) {
             case "currency-mismatch" -> renderer.currencyMismatch();
             case "insufficient-funds" -> renderer.insufficientFunds();
+            case "posting-account-not-found" -> renderer.postingAccountNotFound();
             default -> throw new IllegalArgumentException(reason);
         };
     }
