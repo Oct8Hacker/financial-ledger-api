@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @Transactional(propagation = Propagation.MANDATORY)
@@ -18,6 +19,7 @@ public class JdbcLedgerChain implements LedgerChain {
     private record Head(long sequence, byte[] hash) {}
     private record Account(String type, String currency) {}
 
+    private final Object lockedHeadResource = new Object();
     private final JdbcTemplate db;
     private final Clock clock;
     private final LedgerKeyProvider key;
@@ -28,13 +30,19 @@ public class JdbcLedgerChain implements LedgerChain {
         this.key = key;
     }
 
-    private Head headForUpdate() {
-        return db.queryForObject("SELECT last_seq,last_hash FROM chain_head WHERE id=1 FOR UPDATE",
-                (row, n) -> new Head(row.getLong(1), row.getBytes(2)));
+    public void lockHead() {
+        if (!TransactionSynchronizationManager.hasResource(lockedHeadResource)) {
+            Head head = db.queryForObject("SELECT last_seq,last_hash FROM chain_head WHERE id=1 FOR UPDATE",
+                    (row, n) -> new Head(row.getLong(1), row.getBytes(2)));
+            TransactionSynchronizationManager.bindSynchronizedResource(lockedHeadResource, head);
+        }
     }
 
-    public void lockHead() {
-        headForUpdate();
+    private Head requireLockedHead() {
+        if (TransactionSynchronizationManager.getResource(lockedHeadResource) instanceof Head head) {
+            return head;
+        }
+        throw new IllegalStateException("Call lockHead before appending or advancing in this posting transaction");
     }
 
     public List<ChainedEntry> append(List<NewEntry> entries) {
@@ -43,7 +51,7 @@ public class JdbcLedgerChain implements LedgerChain {
                 || entries.get(0).amount() != entries.get(1).amount()) {
             throw new IllegalArgumentException("Expected a debit and credit for the same transaction and amount");
         }
-        Head head = headForUpdate();
+        Head head = requireLockedHead();
         List<ChainedEntry> result = new ArrayList<>(2);
         String currency = db.queryForObject("SELECT currency FROM transactions WHERE id=?", String.class,
                 entries.get(0).transactionId());
@@ -65,13 +73,14 @@ public class JdbcLedgerChain implements LedgerChain {
                         prev_hash, entry_hash, format_version, key_id, created_at) VALUES (?,?,?,?,?,?,?,?,1,1,?)
                     """, entry.id(), entry.transactionId(), entry.accountId(), entry.direction(), entry.amount(),
                     seq, head.hash(), hash, Timestamp.from(time));
-            result.add(new ChainedEntry(entry.id(), seq, HexFormat.of().formatHex(hash)));
+            result.add(new ChainedEntry(entry.id(), seq, HexFormat.of().formatHex(hash), time));
             head = new Head(seq, hash);
         }
         return List.copyOf(result);
     }
 
     public void advanceHead(ChainedEntry last) {
+        requireLockedHead();
         int updated = db.update("""
                 UPDATE chain_head h SET last_seq=c.chain_seq,last_hash=c.entry_hash FROM ledger_entries c
                 JOIN ledger_entries d ON d.transaction_id=c.transaction_id AND d.direction='D'
