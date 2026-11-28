@@ -1,0 +1,3 @@
+
+# Historical test vector (bytes 0 through 31). Spring tests now generate a disposable key per JVM.
+dc87ec8dea871641210462261097a1f4fdc3a13a:src/test/resources/application-test.properties:generic-api-key:4

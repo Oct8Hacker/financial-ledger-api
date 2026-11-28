@@ -36,6 +36,7 @@ run_worker() {
         -u ledger-checkpoint /usr/bin/java -Dloader.main=io.github.oct8hacker.ledger.chain.CheckpointWriter \
         -cp /opt/ledger/ledger.jar org.springframework.boot.loader.launch.PropertiesLauncher "$1"
 }
+cd /opt/ledger
 run_worker init
 run_worker run
 record="$root/records/0000000000.anchor"
