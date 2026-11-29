@@ -1,5 +1,6 @@
 package io.github.oct8hacker.ledger.chain;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.github.oct8hacker.ledger.chain.CheckpointStore.Anchor;
 import java.security.MessageDigest;
@@ -18,7 +19,19 @@ public class LedgerChainAudit {
     public record Failure(String reason,
             @JsonProperty("entry_id") UUID entryId,
             @JsonProperty("expected_sequence") long expectedSequence,
-            @JsonProperty("observed_sequence") Long observedSequence) {}
+            @JsonProperty("observed_sequence") Long observedSequence,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("missing_range") MissingRange missingRange,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            @JsonProperty("missing_checkpoint") MissingCheckpoint checkpoint) {
+        Failure(String reason, UUID entryId, long expected, Long observed) {
+            this(reason, entryId, expected, observed, null, null);
+        }
+    }
+
+    public record MissingRange(@JsonProperty("from_sequence") long fromSequence,
+            @JsonProperty("to_sequence") long toSequence) {}
+
+    public record MissingCheckpoint(long sequence, @JsonProperty("entry_id") UUID entryId) {}
 
     private final JdbcTemplate db;
     private final LedgerKeyProvider key;
@@ -49,12 +62,12 @@ public class LedgerChainAudit {
                     long observed = row.getLong("chain_seq");
                     UUID id = row.getObject("id", UUID.class);
                     Anchor anchor = checkpointIndex < anchors.size() ? anchors.get(checkpointIndex) : null;
-                    if (anchor != null && anchor.sequence() < observed) {
-                        return List.of(missingCheckpoint(anchor, observed));
-                    }
                     long expected = sequence + 1;
                     if (observed != expected) {
-                        return List.of(new Failure("sequence_gap", id, expected, observed));
+                        var checkpoint = anchor != null && anchor.sequence() < observed
+                                ? new MissingCheckpoint(anchor.sequence(), anchor.entryId()) : null;
+                        return List.of(new Failure("sequence_gap", id, expected, observed,
+                                new MissingRange(expected, observed - 1), checkpoint));
                     }
                     if (!MessageDigest.isEqual(previous, row.getBytes("prev_hash"))) {
                         return List.of(new Failure("predecessor_mismatch", id, expected, observed));
@@ -80,7 +93,8 @@ public class LedgerChainAudit {
             }
         }
         if (checkpointIndex < anchors.size()) {
-            return List.of(missingCheckpoint(anchors.get(checkpointIndex), null));
+            Anchor missing = anchors.get(checkpointIndex);
+            return List.of(new Failure("checkpoint_entry_missing", missing.entryId(), missing.sequence(), null));
         }
         try (var query = connection.prepareStatement("SELECT last_seq, last_hash FROM chain_head WHERE id = 1");
                 var row = query.executeQuery()) {
@@ -108,9 +122,5 @@ public class LedgerChainAudit {
         } catch (IllegalArgumentException ex) {
             return null;
         }
-    }
-
-    private static Failure missingCheckpoint(Anchor anchor, Long observed) {
-        return new Failure("checkpoint_entry_missing", anchor.entryId(), anchor.sequence(), observed);
     }
 }

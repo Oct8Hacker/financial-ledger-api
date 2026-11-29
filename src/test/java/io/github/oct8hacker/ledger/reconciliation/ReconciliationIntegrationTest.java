@@ -188,6 +188,32 @@ class ReconciliationIntegrationTest {
                 .andExpect(jsonPath("$.checks[3].failures[0].entry_id").value(missing.entryId().toString()));
     }
 
+    @Test
+    @Transactional
+    @Tag("FR-4.8")
+    void reportsWholeMiddleGapAndRetainsMissingCheckpointEvidence() throws Exception {
+        long prefix = deposit("INR").getLast().sequence();
+        var missing = new Anchor(prefix + 2, UUID.randomUUID(), "a".repeat(64), Instant.EPOCH.plusSeconds(1));
+        var survivingId = UUID.randomUUID();
+        db.update("""
+                INSERT INTO ledger_entries(id,transaction_id,account_id,direction,amount,chain_seq,
+                    prev_hash,entry_hash,format_version,key_id,created_at)
+                VALUES (?,?,?,'D',125,?,?,?,1,1,now())
+                """, survivingId, transaction("INR"), funding("INR"), prefix + 4, filledHash(1), filledHash(2));
+        when(checkpoints.capture()).thenReturn(List.of(GENESIS, missing));
+
+        String failure = "$.checks[3].failures[0]";
+        reconcile().andExpect(jsonPath("$.status").value("mismatch"))
+                .andExpect(jsonPath("$.checks[3].failure_count").value(1))
+                .andExpect(jsonPath(failure + ".reason").value("sequence_gap"))
+                .andExpect(jsonPath(failure + ".entry_id").value(survivingId.toString()))
+                .andExpect(jsonPath(failure + ".observed_sequence").value(prefix + 4))
+                .andExpect(jsonPath(failure + ".missing_range.from_sequence").value(prefix + 1))
+                .andExpect(jsonPath(failure + ".missing_range.to_sequence").value(prefix + 3))
+                .andExpect(jsonPath(failure + ".missing_checkpoint.sequence").value(missing.sequence()))
+                .andExpect(jsonPath(failure + ".missing_checkpoint.entry_id").value(missing.entryId().toString()));
+    }
+
     private boolean visibleInCurrentSnapshot(String xid) {
         return Boolean.TRUE.equals(db.queryForObject(
                 "SELECT pg_visible_in_snapshot(CAST(? AS xid8), pg_current_snapshot())", Boolean.class, xid));
