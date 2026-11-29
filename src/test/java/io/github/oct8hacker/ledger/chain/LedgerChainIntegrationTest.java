@@ -94,6 +94,7 @@ class LedgerChainIntegrationTest {
                 new TransactionTemplate(manager).executeWithoutResult(status -> chain.append(entries(tx))));
     }
 
+    @Tag("TQ-2")
     @Test
     void aChainFailureMarksTheWholePostingRollbackOnly() {
         UUID tx = UUID.randomUUID();

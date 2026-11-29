@@ -6,8 +6,10 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("TQ-1")
 class RequestFingerprintTest {
     private static final UUID WALLET = UUID.fromString("abcdef01-2345-6789-abcd-ef0123456789");
     private static final String PATH = "/v1/wallets/" + WALLET + "/deposits";
