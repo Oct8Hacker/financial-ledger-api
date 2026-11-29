@@ -7,7 +7,7 @@ The SRS target is a full reconciliation response in under five seconds with 100,
 | Tester and run | Measured revision | First request (s) | Repeat requests (s) | Repeat median (s) | Slowest (s) | Valid responses under 5 s |
 |---|---|---:|---|---:|---:|---:|
 | Om, first run | `592f670` | 1.944 | 1.604, 1.595, 1.559, 1.632, 1.200 | 1.595 | 1.944 | 6/6 |
-| Om, second run | Unrecorded | 2.094 | 1.623, 1.590, 1.817, 1.644, 1.422 | 1.623 | 2.094 | 6/6 |
+| Om, second run | `592f670` | 2.094 | 1.623, 1.590, 1.817, 1.644, 1.422 | 1.623 | 2.094 | 6/6 |
 | Aryan, reproduction | `93178c2` | 0.931 | 0.669, 0.669, 0.633, 0.647, 0.523 | 0.647 | 0.931 | 6/6 |
 | Taneesh, reproduction | `f67bba6` | 1.392245 | 1.176834, 1.098828, 1.009367, 0.987035, 0.837761 | 1.009367 | 1.392245 | 6/6 |
 
