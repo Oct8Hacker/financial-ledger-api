@@ -9,6 +9,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -116,6 +117,8 @@ class LedgerSchemaTest {
 
     // ---- balances (FR-1.11) ------------------------------------------------------------------
 
+    @Tag("FR-1.11")
+    @Tag("TQ-4")
     @Test
     void customerWalletCannotGoNegative() {
         UUID wallet = newWallet("INR");
