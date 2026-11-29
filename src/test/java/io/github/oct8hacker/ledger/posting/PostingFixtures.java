@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -30,6 +31,7 @@ final class PostingFixtures {
     @TestConfiguration(proxyBeanMethods = false)
     static class Renderer {
         @Bean
+        @Primary
         ResponseRenderer testResponseRenderer() {
             return outcome -> switch (outcome) {
                 case PostingOutcome.Posted posted -> new StoredResponse(201,

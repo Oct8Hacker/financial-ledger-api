@@ -129,6 +129,7 @@ All as RFC 9457 problem details (IF-10), with type URIs relative to the API:
 | 409 | `/problems/idempotency-request-in-progress` | same key still running (FR-2.8) |
 | 422 | `/problems/idempotency-key-reused` | completed key, different payload (FR-2.5) |
 | 422 | `/problems/reference-id-reused` | existing `reference_id`, different payload (FR-2.12) |
+| 503 | `/problems/idempotency-claim-unavailable` | claim insert or takeover budget exhausted (§4.3, §5). Omit `Location` and `Retry-After`. |
 
 The OpenAPI document (SE-7, NFR-12) lists them. It also documents the `Idempotency-Key` header, its UUID format, the 24-hour retention (which FR-2.3 requires to be published in the API documentation), and what 409 and 422 mean.
 
