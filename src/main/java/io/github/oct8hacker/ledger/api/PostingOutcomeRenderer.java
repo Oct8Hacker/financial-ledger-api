@@ -24,7 +24,7 @@ class PostingOutcomeRenderer implements ResponseRenderer {
             case PostingOutcome.Posted posted -> success(Success.CREATED, posted.transaction());
             case PostingOutcome.ReferenceReplay replay -> success(Success.REFERENCE_REPLAY, replay.original());
             case PostingOutcome.BusinessRejection rejection -> switch (rejection.reason()) {
-                case WALLET_NOT_FOUND -> renderer.postingAccountNotFound();
+                case WALLET_NOT_FOUND, FUNDING_ACCOUNT_NOT_FOUND -> renderer.postingAccountNotFound();
                 case TRANSFER_NOT_FOUND -> renderer.transferNotFound();
                 case INSUFFICIENT_FUNDS -> renderer.insufficientFunds();
                 case CURRENCY_MISMATCH -> renderer.currencyMismatch();
