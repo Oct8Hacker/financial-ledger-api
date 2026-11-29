@@ -78,6 +78,7 @@ _None yet._
 - [[stage-1-review]]: retrospective with SRS integration resolved by PR #35 and remaining team review items.
 
 ## AI sessions
+- [[ai-session-2026-11-29-stage-3-evaluations]]: Stage 3 query, ingestion and refinement evidence
 - [[ai-session-2026-11-27-stage-2-review]]: Stage 2 review and brain workflow rerun
 - [[ai-session-2026-11-25-p4-design]]: P4 ADR and design drafting, corrections and evaluation evidence.
 

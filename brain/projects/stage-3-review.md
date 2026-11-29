@@ -36,14 +36,14 @@ This draft follows the Stage 3 criteria in [[sdlc-workflow-requirements]] and re
 |---|---|---|
 | `local-check` | On 29 November 2026, the Windows and Git Bash run on `f7f4f6d` passed all five checks with JDK 25 and disposable PostgreSQL 18. All 250 Java tests passed, and both read-only endpoints reported healthy results. The merged evaluation records the targeted regressions. | [Recorded Stage 3 cases](../../docs/testing/skill-evaluations.md#stage-3-update-pr-57-second-review) |
 | `simulate-transfer` | Stage 3 evaluation pending. | [Scenarios and expected outcomes](../../docs/testing/test-plan.md#stage-3-workloads-and-skill-evaluation) |
-| Brain workflows | This draft and its index and log entries record their use. Stage 3 evaluation results are pending. | [[index]] · [[log]] · [Evaluation sheet](../../docs/testing/skill-evaluations.md) |
+| Brain workflows | The Stage 3 query, ingest and refine cases passed. | [Stage 3 brain-workflow results](../../docs/testing/skill-evaluations.md#stage-3-brain-workflow-rerun-2026-11-29) · [[ai-session-2026-11-29-stage-3-evaluations]] |
 
 ## Before closing Stage 3
 
-- [ ] Add the transfer-read endpoints and their tests when [PR #60](https://github.com/Oct8Hacker/financial-ledger-api/pull/60) merges.
+- [ ] Add transfer reads and their final test evidence after [PR #60](https://github.com/Oct8Hacker/financial-ledger-api/pull/60) merges. The packaged API at `781ffef` passed transfer creation, same-key replay, both transfer lookups, and reversal. Both wallet balances and all four reconciliation checks matched before and after the reversal. The 405 responses omitted the required Problem Details `type` field. [Open review finding](https://github.com/Oct8Hacker/financial-ledger-api/pull/60#pullrequestreview-6103453805)
 - [ ] Link the packaged-API results for E2E-01 through E2E-05, including the complete posting-to-reconciliation flow.
 - [ ] Link the NFR-1 latency and NFR-2 concurrent-transfer results. Record the claim-to-completion timings and any takeovers against the 30-second lease (TBD-12).
-- [ ] Link the recorded `simulate-transfer` run and the remaining Stage 3 skill evaluation evidence.
+- [ ] Link the recorded `simulate-transfer` run and its evaluation results.
 - [ ] Confirm defect-log and traceability updates, including the merged W3 recovery regression for DEF-03.
 - [ ] Refresh the changelog and get team review. Aryan can then tag `v0.3` at the reviewed commit.
 
