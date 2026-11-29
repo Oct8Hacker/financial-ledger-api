@@ -17,11 +17,18 @@
 - Added admin reconciliation for currency totals, wallet balances, transaction pairs, and the hash chain on one read-only snapshot. The 100,000-entry benchmark recorded 24 successful scans across four runs, all under five seconds. [#50](https://github.com/Oct8Hacker/financial-ledger-api/pull/50) · [#54](https://github.com/Oct8Hacker/financial-ledger-api/pull/54) · [#58](https://github.com/Oct8Hacker/financial-ledger-api/pull/58) · [Benchmark evidence](docs/testing/load-test-evidence.md)
 - Extended `local-check` with loopback-only health and reconciliation requests and a script-managed development checkpoint. It reports structural chain breaks as failures and a hash mismatch with temporary keys as inconclusive. [#57](https://github.com/Oct8Hacker/financial-ledger-api/pull/57)
 - Added the Stage 3 test plan, defect log, and downloadable CI test reports for Maven and pytest. [#59](https://github.com/Oct8Hacker/financial-ledger-api/pull/59)
+- Added the `simulate-transfer` workflow and recorded passing checks for wallet funding, transfer, same-key replay, concurrent debits, and reconciliation. [#62](https://github.com/Oct8Hacker/financial-ledger-api/pull/62) · [Skill results](docs/testing/skill-evaluations.md#simulate-transfer-stage-3-sk-11sk-16-tq-7)
+- Recorded passing results for all five packaged-API scenarios and both NFR-2 load runs. Added the Stage 3 runner and published the transfer latency measurements. [#64](https://github.com/Oct8Hacker/financial-ledger-api/pull/64) · [End-to-end results](docs/testing/e2e-results.md) · [Load results](docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
+- Linked the Stage 3 test evidence to the requirements and recorded the verified fixes for DEF-03 and DEF-04. [#63](https://github.com/Oct8Hacker/financial-ledger-api/pull/63) · [Traceability matrix](docs/traceability-matrix.md)
 
 ### Design documentation
 
 - Aligned the design diagrams with the database schema, agreed how posting uses idempotency and the hash chain, and documented retry handling for unknown commits and retryable database errors. [#44](https://github.com/Oct8Hacker/financial-ledger-api/pull/44) · [#45](https://github.com/Oct8Hacker/financial-ledger-api/pull/45) · [#47](https://github.com/Oct8Hacker/financial-ledger-api/pull/47) · [#49](https://github.com/Oct8Hacker/financial-ledger-api/pull/49)
 - Documented the W7 response contract for creation, reference replay, `Location`, and the reversal link. [#52](https://github.com/Oct8Hacker/financial-ledger-api/pull/52)
+
+### Known performance gap
+
+- NFR-1 missed its p95 target of under 200 ms in both 10-client transfer runs. The measured p95 was 323.917 ms and 331.476 ms. [Load results](docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
 
 ## v0.2-design
 

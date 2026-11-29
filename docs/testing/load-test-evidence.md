@@ -17,6 +17,34 @@ The SRS target is a full reconciliation response in under five seconds with 100,
 
 **All 24 requests** passed all four checks and stayed under five seconds across the four runs. The slowest was 2.094 s.
 
-## Separate Stage 3 workloads
+The shared test helper was rechecked on `fa1b756`. All six requests over 100,000 entries passed all four checks, and the slowest response was 2.379 s.
 
-Record the concurrent workloads for NFR-1 and NFR-2 and the posting durations used to assess the 30-second idempotency lease (TBD-12) separately when those runs are available.
+## NFR-1 and NFR-2 transfer workloads
+
+Both runs used the packaged API at `fa1b756` on 29 November 2026 (IST). The test laptop ran Windows 11 build 26300 on a Ryzen 7 8845HS with 16 logical processors and 15.3 GiB RAM. It used Temurin JDK 21.0.12.1, Docker Engine 29.9.3 and PostgreSQL 18.7. Docker had 16 CPUs and 7.4 GiB memory. Each run used a fresh disposable database and loopback HTTP. Timings cover the request through the complete response body. P95 is the nearest-rank percentile over all responses for that workload.
+
+- **NFR-1.** Ten clients each sent 100 transfers of 100 minor units against their own funded INR wallet pair, for 1,000 total requests. Each request used a fresh idempotency key and reference. Each sender began with 10,000 minor units and each recipient with zero.
+- **NFR-2.** A burst of 100 clients each attempted a 100-minor-unit debit from the same INR wallet. The sender started with 5,000 minor units, so exactly 50 successful postings and 50 insufficient-funds rejections were expected.
+
+| Requirement | Run | Response counts | P95 (ms) | Maximum (ms) | Verdict |
+|---|---:|---|---:|---:|---|
+| NFR-1 · p95 under 200 ms | 1 | 1,000 × 201 | 323.917 | 556.216 | Target missed |
+| NFR-1 · p95 under 200 ms | 2 | 1,000 × 201 | 331.476 | 601.253 | Target missed |
+| NFR-2 · one-wallet correctness | 1 | 50 × 201, 50 × 422 insufficient funds | 1,131.970 | 1,173.829 | Pass |
+| NFR-2 · one-wallet correctness | 2 | 50 × 201, 50 × 422 insufficient funds | 990.703 | 1,016.252 | Pass |
+
+Both NFR-1 runs posted exactly two ledger entries per success and delivered the expected balances across all ten wallet pairs. Both NFR-2 runs added exactly 100 ledger entries and finished with balances of zero and 5,000. There were no lost updates or overdrafts. All four reconciliation checks passed after each workload.
+
+### Reproduce the transfer workloads
+
+Build the jar as described in the [end-to-end results](e2e-results.md#reproduce). Use the [Stage 3 runner](../../scripts/verify_stage3.py) to capture both verdicts as JSON.
+
+```bash
+python scripts/verify_stage3.py target/financial-ledger-api-0.0.1-SNAPSHOT.jar --suite load
+```
+
+The runner returns exit code 1 when a measured target fails. Both workloads are reported before that exit when their correctness checks complete.
+
+## TBD-12 idempotency lease
+
+Direct claim-to-completion and ownership takeover measurements remain planned. The table reports client-visible HTTP latency. The configured 30-second lease starts at claim time, so its validation needs timing evidence for claim ownership and posting completion under load.
