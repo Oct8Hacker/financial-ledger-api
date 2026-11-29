@@ -3,13 +3,16 @@ package io.github.oct8hacker.ledger.wallet;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
 
 /**
  * RFC 9457 problem details for the W2 endpoints (IF-10, IF-11): a {@code /problems/...} type, title,
- * status and detail, plus JSON Pointers for bad fields. Never includes SQL or internal details.
+ * status and detail, a stable {@code code} (the type with underscores, for example {@code wallet_exists},
+ * FR-1.5), plus JSON Pointers for bad fields. Never includes SQL or internal details. Every problem also
+ * carries {@code Cache-Control: no-store}, like the successful wallet and ledger responses (IF-12).
  * W7 has the same shape for money movements; the two can share one helper once both have landed.
  */
 final class ApiProblems {
@@ -26,10 +29,13 @@ final class ApiProblems {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setType(URI.create("/problems/" + type));
         problem.setTitle(title);
+        problem.setProperty("code", type.replace('-', '_'));
         if (!errors.isEmpty()) {
             problem.setProperty("errors", errors);
         }
-        return new ErrorResponseException(status, problem, null);
+        ErrorResponseException error = new ErrorResponseException(status, problem, null);
+        error.getHeaders().setCacheControl(CacheControl.noStore());
+        return error;
     }
 
     static Map<String, String> field(String pointer, String detail) {

@@ -121,7 +121,8 @@ class WalletApiIntegrationTest {
         UUID user = newUser();
         createWallet("{\"user_id\":\"" + user + "\",\"currency\":\"USD\"}").andExpect(status().isCreated());
 
-        problem(createWallet("{\"user_id\":\"" + user + "\",\"currency\":\"USD\"}"), 422, "/problems/wallet-exists");
+        problem(createWallet("{\"user_id\":\"" + user + "\",\"currency\":\"USD\"}"), 422, "/problems/wallet-exists")
+                .andExpect(jsonPath("$.code").value("wallet_exists"));
         createWallet("{\"user_id\":\"" + user + "\",\"currency\":\"INR\"}").andExpect(status().isCreated());
     }
 
@@ -247,10 +248,13 @@ class WalletApiIntegrationTest {
         return mvc.perform(post("/v1/wallets").contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
+    /** Every W2 problem: its type, the matching stable code (FR-1.5) and no-store, as on success (IF-12). */
     private static ResultActions problem(ResultActions actions, int status, String type) throws Exception {
         return actions.andExpect(status().is(status))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.type").value(type))
+                .andExpect(jsonPath("$.code").value(type.substring("/problems/".length()).replace('-', '_')))
                 .andExpect(jsonPath("$.status").value(status))
                 .andExpect(jsonPath("$.title").exists())
                 .andExpect(jsonPath("$.detail").exists());
