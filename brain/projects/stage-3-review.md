@@ -12,7 +12,7 @@ status: draft
 
 # Stage 3 testing and CI review
 
-This draft follows the Stage 3 criteria in [[sdlc-workflow-requirements]] and records implementation and test evidence through main commit `fc95c99`. See the [closeout checklist](#before-closing-stage-3) for the remaining team decisions and review.
+This draft follows the Stage 3 criteria in [[sdlc-workflow-requirements]] and records implementation and test evidence through main commit `fc95c99`. See the [closeout checklist](#before-closing-stage-3) for the release record and the remaining Stage 4 action.
 
 ## What worked
 
@@ -24,7 +24,7 @@ This draft follows the Stage 3 criteria in [[sdlc-workflow-requirements]] and re
 
 ## What did not work
 
-- NFR-1 missed the p95 target of under 200 ms on both transfer load runs. The measured p95 was 323.917 ms and 331.476 ms across 1,000 requests and 10 clients in each run. All transfers posted successfully. The team still needs to agree on how to address the miss. [NFR-1 measurements](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
+- NFR-1 missed the p95 target of under 200 ms on both transfer load runs. The measured p95 was 323.917 ms and 331.476 ms across 1,000 requests and 10 clients in each run. All transfers posted successfully. [NFR-1 measurements](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
 - W3 initially released the claim for an ambiguous commit outcome. The merged fix distinguishes a known rollback from an uncertain outcome. Its regressions keep the claim for SQLState `40003` and verify that a successful commit with a lost acknowledgement replays the recorded response without moving balances or advancing the chain again. [W3 fix and evidence](https://github.com/Oct8Hacker/financial-ledger-api/pull/55) · [Defect log](../../docs/testing/defect-log.md)
 - The first reconciliation step could report a mismatch as passing under temporary keys. Review also found unsafe inherited curl settings and checkpoint initialization in custom directories. The merged update keeps requests on loopback, preserves configured checkpoint archives, and returns failure for structural breaks even with temporary keys. [Local-check fixes and evaluations](https://github.com/Oct8Hacker/financial-ledger-api/pull/57)
 - The first W7 deposit and transfer responses missed `Cache-Control: no-store` and the `code` used by W2 problems. The W7 review led to fixes for both. [W7 review fixes](https://github.com/Oct8Hacker/financial-ledger-api/commit/8e3685ce101902728681ea24c0bc28172fb74660)
@@ -52,8 +52,9 @@ This draft follows the Stage 3 criteria in [[sdlc-workflow-requirements]] and re
 - [x] Record the NFR-1 miss and the two passing NFR-2 workloads. [Transfer load results](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
 - [x] Record the `simulate-transfer` evaluation. [Skill results](../../docs/testing/skill-evaluations.md#simulate-transfer-stage-3-sk-11sk-16-tq-7)
 - [x] Record DEF-03 and DEF-04 and link the Stage 3 verification evidence. [PR #63](https://github.com/Oct8Hacker/financial-ledger-api/pull/63) · [Defect log](../../docs/testing/defect-log.md) · [Traceability matrix](../../docs/traceability-matrix.md)
-- [ ] Agree on the team's disposition and follow-up owner for the NFR-1 miss.
-- [ ] Review and merge this record. Oct8Hacker can then tag `v0.3` at the reviewed commit.
+- [x] Record the release disposition. The annotated `v0.3` tag lists NFR-1 as a known gap. [v0.3 tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3)
+- [x] Review and merge the Stage 3 record. Oct8Hacker approved and merged #61. The `v0.3` tag points to that merge commit, `6c91908`. [Stage 3 PR](https://github.com/Oct8Hacker/financial-ledger-api/pull/61)
+- [ ] Assign a Stage 4 owner to investigate transfer latency against the existing NFR-1 target.
 
 ## Follow-ups
 

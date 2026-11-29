@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (`v0.3`)
+## v0.3 (2026-11-30)
 
 ### Ledger and API
 
