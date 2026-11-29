@@ -4,6 +4,7 @@ import argparse
 import base64
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from email.message import Message
 import json
@@ -116,24 +117,38 @@ def ledger_count(container):
     return int(psql(container, "-c", "SELECT count(*) FROM ledger_entries"))
 
 
+@contextmanager
+def unchanged_ledger(container):
+    snapshot = "SELECT to_jsonb(e) FROM ledger_entries e ORDER BY e.chain_seq"
+    before = psql(container, "-c", snapshot)
+    yield
+    check(psql(container, "-c", snapshot) == before, "Reconciliation changed ledger row contents")
+
+
 def e2e_initial(ledger, container):
     sender, recipient = ledger.wallet(), ledger.wallet()
     first_deposit = UUID(ledger.deposit(sender, 600))
+    requested_wallet = UUID(sender)
     sides = psql(container, "-c", f"""
         SELECT e.direction || '|' || e.amount || '|' || a.currency || '|' || a.account_type
+            || '|' || (e.account_id = '{requested_wallet}')::text
         FROM ledger_entries e JOIN accounts a ON a.id = e.account_id
         WHERE e.transaction_id = '{first_deposit}'
         ORDER BY e.direction
         """).splitlines()
-    check(sides == ["C|600|INR|wallet", "D|600|INR|funding"], "Deposit must write a balanced same-currency pair")
-    ledger.deposit(sender, 400)
+    check(sides == ["C|600|INR|wallet|true", "D|600|INR|funding|false"],
+          "Deposit must credit the requested wallet and debit the funding account in the same currency")
+    second_deposit = ledger.deposit(sender, 400)
     ledger.deposit(recipient, 100)
     history = f"/v1/wallets/{sender}/transactions"
     first_page = ledger.expect(200, "GET", history + "?limit=1").json()
+    check([(item["transaction_id"], item["amount"]) for item in first_page["items"]] == [(second_deposit, 400)],
+          "The first page must contain exactly the newer deposit")
+    check(first_page["next_cursor"], "The first page must have a next cursor")
     next_page = ledger.expect(200, "GET", history + "?" + urlencode(
         {"limit": 1, "cursor": first_page["next_cursor"]})).json()
-    check([item["amount"] for item in first_page["items"] + next_page["items"]] == [400, 600],
-          "Wallet history must show the two deposits in order without duplicates")
+    check([(item["transaction_id"], item["amount"]) for item in next_page["items"]] == [(str(first_deposit), 600)],
+          "The next page must contain exactly the first deposit")
     check(next_page["next_cursor"] is None and ledger.balance(sender) == 1000, "History terminates at the first deposit")
 
     fields = transfer_fields(sender, recipient, 300)
@@ -183,32 +198,40 @@ def e2e_after_restart(ledger, container, checkpoint, fixture):
     check(ledger_count(container) == before + 2 and [ledger.balance(w) for w in (sender, recipient)] == [500, 600],
           "Exactly one balanced reversal must restore the original amount")
 
-    ledger.expect(401, "GET", "/v1/reconciliation")
-    ledger.reconciled()
-    entries = ledger_count(container)
+    with unchanged_ledger(container):
+        ledger.expect(401, "GET", "/v1/reconciliation")
+    with unchanged_ledger(container):
+        ledger.reconciled()
     wallet = UUID(sender)
 
     # Only a wallet balance in this disposable fixture is changed. The ledger stays untouched.
     psql(container, "-c", f"UPDATE accounts SET stored_balance = 501 WHERE id = '{wallet}'")
     try:
-        report = ledger.expect(200, "GET", "/v1/reconciliation", admin=ledger.admin).json()
+        with unchanged_ledger(container):
+            report = ledger.expect(200, "GET", "/v1/reconciliation", admin=ledger.admin).json()
         check(report["status"] == "mismatch" and any(
             item["name"] == "wallet_balances" and item["result"] == "fail" for item in report["checks"]),
             "A completed scan must identify the deliberately mismatched wallet balance")
-        check(ledger.balance(sender) == 501 and ledger_count(container) == entries,
-              "Reconciliation must leave the wallet mismatch and ledger unchanged")
+        check(ledger.balance(sender) == 501, "Reconciliation must leave the mismatched wallet balance unchanged")
     finally:
         psql(container, "-c", f"UPDATE accounts SET stored_balance = 500 WHERE id = '{wallet}'")
 
     removed = checkpoint.parent.parent / "retained-genesis.anchor"
     checkpoint.rename(removed)
     try:
-        incomplete = ledger.expect(503, "GET", "/v1/reconciliation", admin=ledger.admin).json()
-        check(incomplete["type"] == "/problems/checkpoint-unavailable", "Missing checkpoint must return a 503 problem")
-        check(ledger_count(container) == entries, "An incomplete scan must leave ledger entries intact")
+        with unchanged_ledger(container):
+            response = ledger.expect(503, "GET", "/v1/reconciliation", admin=ledger.admin)
+        incomplete = response.json()
+        check(response.headers.get_content_type() == "application/problem+json"
+              and incomplete.get("type") == "/problems/checkpoint-unavailable"
+              and incomplete.get("status") == 503
+              and all(isinstance(incomplete.get(field), str) and incomplete[field].strip()
+                      for field in ("title", "detail")),
+              "Missing checkpoint must return a 503 Problem Details response with type, title, status and detail")
     finally:
         removed.rename(checkpoint)
-    ledger.reconciled()
+    with unchanged_ledger(container):
+        ledger.reconciled()
 
 
 def workload_summary(responses):
