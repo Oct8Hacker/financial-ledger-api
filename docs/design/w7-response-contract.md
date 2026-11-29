@@ -26,6 +26,14 @@ Deposit creation at `POST /v1/wallets/{walletId}/deposits` and deposit reference
 
 The deposit debit identifies the system funding account. Its ID and the stored request fingerprint stay internal. The data sources are defined by SRS FR-1.7, LD-4, and LD-5 and the [V2 schema](../../src/main/resources/db/migration/V2__ledger_schema.sql).
 
+For deposit and transfer **201** creation and **200** reference replay responses, and for transfer **GET 200** responses, serialize `created_at` in UTC with exactly six fractional digits and a trailing `Z`, for example `2026-11-29T04:23:05.123000Z`. The same instant has the same representation across these responses.
+
+## Proposed transfer GET response
+
+`GET /v1/transfers/{transferId}` returns **200** with the eight transfer fields above: `id`, `type`, `reference_id`, `created_at`, `currency`, `amount`, `source_wallet_id`, and `destination_wallet_id`. It uses the original transfer and its debit and credit entries as the field sources. SRS §4.1 and FR-4.7 require the response to identify the reversal when one exists.
+
+The proposed JSON field name is `reversal_id`, with the reversal transaction's UUID string as the proposed link representation. Include the field only when a committed reversal exists whose `original_transfer_id` references this transfer. This field is specific to GET. The POST creation and reference-replay schemas retain the fields in the table above.
+
 ## Proposed Location behavior
 
 | Response | Location |
