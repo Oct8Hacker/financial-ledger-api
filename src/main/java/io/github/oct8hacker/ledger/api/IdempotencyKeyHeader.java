@@ -1,7 +1,7 @@
 package io.github.oct8hacker.ledger.api;
 
 import io.github.oct8hacker.ledger.idempotency.IdempotencyKey;
-import java.net.URI;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -20,26 +20,37 @@ public final class IdempotencyKeyHeader {
     private IdempotencyKeyHeader() {
     }
 
+    static String singleValue(HttpServletRequest request) {
+        var values = request.getHeaders(NAME);
+        if (!values.hasMoreElements()) {
+            return null;
+        }
+        String value = values.nextElement();
+        if (values.hasMoreElements()) {
+            throw badRequest("idempotency-key-malformed", "Malformed Idempotency-Key",
+                    "The Idempotency-Key header must appear exactly once.");
+        }
+        return value;
+    }
+
     /** Parses the raw header value, where null represents an absent header. */
     public static IdempotencyKey parse(String value) {
         if (value == null) {
-            throw badRequest("/problems/idempotency-key-missing", "Missing Idempotency-Key",
+            throw badRequest("idempotency-key-missing", "Missing Idempotency-Key",
                     "The Idempotency-Key header is required.");
         }
 
         try {
             return IdempotencyKey.parse(value);
         } catch (IllegalArgumentException ex) {
-            throw badRequest("/problems/idempotency-key-malformed", "Malformed Idempotency-Key",
+            throw badRequest("idempotency-key-malformed", "Malformed Idempotency-Key",
                     "The Idempotency-Key header must be a UUID.");
         }
     }
 
     private static ErrorResponseException badRequest(String type, String title, String detail) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
-        problem.setType(URI.create(type));
-        problem.setTitle(title);
+        ProblemDetail problem = PostingProblem.body(HttpStatus.BAD_REQUEST, type, title, detail);
         problem.setProperty("errors", List.of(Map.of("pointer", "/headers/" + NAME, "detail", detail)));
-        return new ErrorResponseException(HttpStatus.BAD_REQUEST, problem, null);
+        return PostingProblem.exception(problem);
     }
 }

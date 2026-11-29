@@ -126,7 +126,8 @@ class ReversalHttpIntegrationTest {
     @ParameterizedTest
     @CsvSource({
         "40001, 3, posting-unavailable, The reversal could not be completed.",
-        "08006, 1, posting-outcome-unknown, The reversal may have completed."
+        "08006, 1, posting-outcome-unknown, The reversal may have completed. A retry can return 422"
+                + " if the first reversal already committed."
     })
     void reportsCommitFailureWithoutIdempotencyKeyAdvice(String sqlState, int expectedAttempts,
             String problem, String detail) throws Exception {
@@ -152,6 +153,8 @@ class ReversalHttpIntegrationTest {
         mvc.perform(post(PATH, original).header(AdminKey.HEADER, environment.getRequiredProperty("LEDGER_ADMIN_KEY")))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.code").value(problem.replace('-', '_')))
                 .andExpect(jsonPath("$.type").value("/problems/" + problem))
                 .andExpect(jsonPath("$.status").value(503))
                 .andExpect(jsonPath("$.detail").value(detail));

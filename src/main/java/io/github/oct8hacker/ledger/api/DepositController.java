@@ -73,7 +73,7 @@ public class DepositController {
     @PostMapping("/v1/wallets/{walletId}/deposits")
     public ResponseEntity<byte[]> deposit(@PathVariable String walletId, HttpServletRequest request)
             throws IOException {
-        DepositRequest deposit = DepositRequest.parse(walletId, request.getHeader(IdempotencyKeyHeader.NAME),
+        DepositRequest deposit = DepositRequest.parse(walletId, IdempotencyKeyHeader.singleValue(request),
                 request.getContentType(), request.getInputStream());
         return posting.execute(deposit.key(), deposit.fingerprint(),
                 new PostingCommand.Deposit(deposit.walletId(), deposit.amount(), deposit.referenceId()));

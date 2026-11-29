@@ -14,6 +14,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -50,6 +52,43 @@ class TransferHttpIntegrationTest {
         hooks.reset();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void rejectsRepeatedIdempotencyKeysBeforeClaimingOrPosting(boolean identical) throws Exception {
+        var fixtures = new PostingFixtures(posting, db);
+        UUID source = fixtures.fundedWallet("INR", 500);
+        UUID destination = fixtures.newWallet("INR");
+        String reference = PostingFixtures.reference();
+        UUID first = UUID.randomUUID();
+        UUID second = identical ? first : UUID.randomUUID();
+        long head = fixtures.headSequence();
+
+        mvc.perform(transfer(first, payload(source, destination, 125, reference))
+                        .header("Idempotency-Key", second.toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.type").value("/problems/idempotency-key-malformed"))
+                .andExpect(jsonPath("$.code").value("idempotency_key_malformed"));
+
+        assertThat(fixtures.claimRows(IdempotencyKey.parse(first.toString()))).isZero();
+        assertThat(fixtures.claimRows(IdempotencyKey.parse(second.toString()))).isZero();
+        assertThat(fixtures.transactionsWithReference(reference)).isZero();
+        assertThat(fixtures.headSequence()).isEqualTo(head);
+    }
+
+    @Test
+    void reportsAnUnknownTransferWallet() throws Exception {
+        var fixtures = new PostingFixtures(posting, db);
+        UUID source = fixtures.fundedWallet("INR", 500);
+        String payload = payload(source, UUID.randomUUID(), 125, PostingFixtures.reference());
+
+        mvc.perform(transfer(UUID.randomUUID(), payload))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.type").value("/problems/wallet-not-found"))
+                .andExpect(jsonPath("$.code").value("wallet_not_found"));
+    }
+
     @Test
     void postsOnceAcrossSameKeyAndNewKeyReferenceReplays() throws Exception {
         var fixtures = new PostingFixtures(posting, db);
@@ -62,6 +101,7 @@ class TransferHttpIntegrationTest {
 
         var response = mvc.perform(transfer(key, payload))
                 .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.type").value("transfer"))
                 .andExpect(jsonPath("$.source_wallet_id").value(source.toString()))
@@ -79,6 +119,7 @@ class TransferHttpIntegrationTest {
         assertCreatedReplay(key, payload, response);
         mvc.perform(transfer(UUID.randomUUID(), payload))
                 .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                 .andExpect(content().bytes(original));
@@ -114,6 +155,7 @@ class TransferHttpIntegrationTest {
         try (var requests = Executors.newFixedThreadPool(2)) {
             var first = requests.submit(() -> mvc.perform(transfer(key, payload))
                     .andExpect(status().isCreated())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                     .andReturn().getResponse());
             try {
@@ -122,7 +164,9 @@ class TransferHttpIntegrationTest {
                 assertThat(before).contains("\"status\": \"in_progress\"");
                 var duplicate = requests.submit(() -> mvc.perform(transfer(key, payload))
                         .andExpect(status().isConflict())
+                        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                         .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andExpect(jsonPath("$.code").value("idempotency_request_in_progress"))
                         .andExpect(jsonPath("$.type").value("/problems/idempotency-request-in-progress"))
                         .andReturn());
                 duplicate.get(3, TimeUnit.SECONDS);
@@ -150,6 +194,7 @@ class TransferHttpIntegrationTest {
         String payload = payload(source, destination, 125, reference);
         var original = mvc.perform(transfer(key, payload))
                 .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andReturn().getResponse();
         UUID id = transferId(reference);
@@ -161,7 +206,9 @@ class TransferHttpIntegrationTest {
 
         mvc.perform(transfer(key, payload(source, destination, 126, reference)))
                 .andExpect(status().isUnprocessableContent())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("idempotency_key_reused"))
                 .andExpect(jsonPath("$.type").value("/problems/idempotency-key-reused"));
         assertThat(claimSnapshot(key)).isEqualTo(claim);
         assertCreatedReplay(key, payload, original);
@@ -183,8 +230,10 @@ class TransferHttpIntegrationTest {
         String payload = payload(source, destination, 125, reference);
         var original = mvc.perform(transfer(key, payload))
                 .andExpect(status().isUnprocessableContent())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
+                .andExpect(jsonPath("$.code").value("insufficient_funds"))
                 .andExpect(jsonPath("$.type").value("/problems/insufficient-funds"))
                 .andReturn().getResponse();
 
@@ -197,6 +246,7 @@ class TransferHttpIntegrationTest {
 
         mvc.perform(transfer(key, payload))
                 .andExpect(status().isUnprocessableContent())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(original.getContentType()))
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                 .andExpect(content().bytes(original.getContentAsByteArray()));
@@ -232,6 +282,7 @@ class TransferHttpIntegrationTest {
     private void assertCreatedReplay(UUID key, String payload, MockHttpServletResponse original) throws Exception {
         mvc.perform(transfer(key, payload))
                 .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(original.getContentType()))
                 .andExpect(header().string(HttpHeaders.LOCATION, original.getHeader(HttpHeaders.LOCATION)))
                 .andExpect(content().bytes(original.getContentAsByteArray()));

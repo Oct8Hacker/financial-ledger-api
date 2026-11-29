@@ -64,7 +64,8 @@ public class ReversalController {
                         content = @Content(mediaType = PostingOpenApi.PROBLEM_JSON,
                                 schema = @Schema(implementation = PostingOpenApi.ProblemResponse.class))),
                 @ApiResponse(responseCode = "503",
-                        description = "Temporary reversal failure or unknown commit outcome.",
+                        description = "Temporary reversal failure or unknown commit outcome. A retry can return 422"
+                                + " if the first reversal already committed.",
                         content = @Content(mediaType = PostingOpenApi.PROBLEM_JSON,
                                 schema = @Schema(implementation = PostingOpenApi.ProblemResponse.class)))
             })
@@ -95,8 +96,6 @@ public class ReversalController {
             throw PostingProblemDetails.temporaryFailure(ex) ? PostingProblemDetails.reversalUnavailable()
                     : PostingProblemDetails.postingFailed();
         }
-        var response = StoredResponseHttpAdapter.toResponseEntity(result);
-        return ResponseEntity.status(response.getStatusCode()).headers(response.getHeaders())
-                .cacheControl(CacheControl.noStore()).body(response.getBody());
+        return StoredResponseHttpAdapter.toResponseEntity(result);
     }
 }

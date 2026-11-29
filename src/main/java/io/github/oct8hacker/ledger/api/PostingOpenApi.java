@@ -8,7 +8,7 @@ import java.util.UUID;
 final class PostingOpenApi {
     static final String JSON = "application/json";
     static final String PROBLEM_JSON = "application/problem+json";
-    static final String KEY = "Required UUID, accepted bare or in double quotes. Use a fresh v4 UUID for each new "
+    static final String KEY = "One required UUID, accepted bare or in double quotes. Use a fresh v4 UUID for each new "
             + "operation and the same key for retries. An identical retry replays the stored status, body bytes and "
             + "Location, if present. A key still in progress returns 409. Reusing a completed key with another "
             + "payload returns 422. Completed results become eligible for cleanup once more than 24 hours have "
@@ -58,7 +58,7 @@ final class PostingOpenApi {
             String created_at, @Schema(allowableValues = {"INR", "USD"}) String currency,
             @Schema(minimum = "1", description = "Amount in minor units.") long amount) {}
 
-    @Schema(requiredProperties = {"type", "title", "status", "detail"})
+    @Schema(requiredProperties = {"type", "title", "status", "detail", "code"})
     record ProblemResponse(String type, String title, int status, String detail, String instance,
             List<FieldError> errors, String code) {}
 

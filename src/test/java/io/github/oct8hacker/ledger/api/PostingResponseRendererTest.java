@@ -135,11 +135,7 @@ class PostingResponseRendererTest {
         assertThat(body.path("title").asText()).isEqualTo(title);
         assertThat(body.path("status").intValue()).isEqualTo(422);
         assertThat(body.path("detail").asText()).isEqualTo(detail);
-        if (reason.equals("currency-mismatch")) {
-            assertThat(body.path("code").asText()).isEqualTo("currency_mismatch");
-        } else {
-            assertThat(body.has("code")).isFalse();
-        }
+        assertThat(body.path("code").asText()).isEqualTo(reason.replace('-', '_'));
 
         mvc.perform(get(REJECTION_PATH, reason))
                 .andExpect(status().is(422))
@@ -158,7 +154,8 @@ class PostingResponseRendererTest {
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(content().bytes(response.body()))
-                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$.code").value("posting_account_not_found"))
                 .andExpect(jsonPath("$.type").value("/problems/posting-account-not-found"))
                 .andExpect(jsonPath("$.title").value("Posting account not found"))
                 .andExpect(jsonPath("$.status").value(404))

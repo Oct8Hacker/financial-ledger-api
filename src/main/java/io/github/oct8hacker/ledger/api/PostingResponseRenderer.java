@@ -1,7 +1,6 @@
 package io.github.oct8hacker.ledger.api;
 
 import io.github.oct8hacker.ledger.idempotency.StoredResponse;
-import java.net.URI;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
@@ -76,59 +75,55 @@ public class PostingResponseRenderer {
 
     /** Renders a conflict with an existing reference_id for a different payload (FR-2.12). */
     public StoredResponse referenceIdReused() {
-        return storedProblem(rejection("/problems/reference-id-reused", "Reference ID reused",
+        return storedProblem(rejection("reference-id-reused", "Reference ID reused",
                 "This reference_id was already used with a different request payload."));
     }
 
     /** Renders a transfer between wallets of different currencies (FR-2.6). */
     public StoredResponse currencyMismatch() {
-        ProblemDetail problem = rejection("/problems/currency-mismatch", "Currency mismatch",
-                "The source and destination wallets must use the same currency.");
-        problem.setProperty("code", "currency_mismatch");
-        return storedProblem(problem);
+        return storedProblem(rejection("currency-mismatch", "Currency mismatch",
+                "The source and destination wallets must use the same currency."));
     }
 
     /** Renders a debit that would take the wallet below zero (FR-2.7, FR-4.6). */
     public StoredResponse insufficientFunds() {
-        return storedProblem(rejection("/problems/insufficient-funds", "Insufficient funds",
+        return storedProblem(rejection("insufficient-funds", "Insufficient funds",
                 "The wallet to be debited has insufficient funds."));
     }
 
     public StoredResponse sameWallet() {
-        return storedProblem(rejection("/problems/same-wallet", "Same wallet",
+        return storedProblem(rejection("same-wallet", "Same wallet",
                 "The source and destination wallets must be different."));
     }
 
     public StoredResponse transferNotFound() {
-        return storedProblem(problem(HttpStatus.NOT_FOUND, "/problems/transfer-not-found", "Transfer not found",
+        return storedProblem(PostingProblem.body(HttpStatus.NOT_FOUND, "transfer-not-found", "Transfer not found",
                 "No transfer exists with that ID."));
     }
 
     public StoredResponse transferAlreadyReversed() {
-        return storedProblem(rejection("/problems/transfer-already-reversed", "Transfer already reversed",
+        return storedProblem(rejection("transfer-already-reversed", "Transfer already reversed",
                 "The transfer has already been reversed."));
     }
 
     public StoredResponse transactionNotReversible() {
-        return storedProblem(rejection("/problems/transaction-not-reversible", "Transaction not reversible",
+        return storedProblem(rejection("transaction-not-reversible", "Transaction not reversible",
                 "Only a transfer can be reversed."));
+    }
+
+    public StoredResponse walletNotFound() {
+        return storedProblem(PostingProblem.body(HttpStatus.NOT_FOUND, "wallet-not-found", "Wallet not found",
+                "No wallet has this ID."));
     }
 
     /** Renders a missing account rejection decided inside posting (ADR-003 §4.5). */
     public StoredResponse postingAccountNotFound() {
-        return storedProblem(problem(HttpStatus.NOT_FOUND, "/problems/posting-account-not-found",
+        return storedProblem(PostingProblem.body(HttpStatus.NOT_FOUND, "posting-account-not-found",
                 "Posting account not found", "An account required for this posting could not be found."));
     }
 
     private static ProblemDetail rejection(String type, String title, String detail) {
-        return problem(HttpStatus.UNPROCESSABLE_CONTENT, type, title, detail);
-    }
-
-    private static ProblemDetail problem(HttpStatus status, String type, String title, String detail) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
-        problem.setType(URI.create(type));
-        problem.setTitle(title);
-        return problem;
+        return PostingProblem.body(HttpStatus.UNPROCESSABLE_CONTENT, type, title, detail);
     }
 
     private StoredResponse storedProblem(ProblemDetail problem) {

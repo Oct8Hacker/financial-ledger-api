@@ -2,7 +2,6 @@ package io.github.oct8hacker.ledger.api;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -101,12 +100,10 @@ final class MoneyMovementBody {
 
     static ErrorResponseException problem(HttpStatus status, String type, String title, String detail,
             List<Map<String, String>> errors) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
-        problem.setType(URI.create("/problems/" + type));
-        problem.setTitle(title);
+        ProblemDetail problem = PostingProblem.body(status, type, title, detail);
         if (!errors.isEmpty()) {
             problem.setProperty("errors", errors);
         }
-        return new ErrorResponseException(status, problem, null);
+        return PostingProblem.exception(problem);
     }
 }

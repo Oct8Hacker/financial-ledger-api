@@ -48,6 +48,8 @@ class PostingOpenApiIntegrationTest {
         assertThat(reversal.at("/responses/201/headers/Location").isMissingNode()).isTrue();
         assertThat(reversal.at("/responses/201/content/application~1json/schema/$ref").asText())
                 .isEqualTo("#/components/schemas/ReversalResponse");
+        assertThat(reversal.at("/responses/503/description").asText())
+                .contains("A retry can return 422 if the first reversal already committed.");
         assertThat(reversal.at("/responses/401/headers/WWW-Authenticate").isObject()).isTrue();
         assertProblemResponses(reversal, "400", "401", "404", "422", "500", "503");
 
@@ -58,6 +60,7 @@ class PostingOpenApiIntegrationTest {
         }
         assertThat(schemas.at("/ReversalResponse/properties/original_transfer_id/format").asText()).isEqualTo("uuid");
         assertThat(schemas.at("/ReversalResponse/description").asText()).contains("Provisional");
+        assertThat(schemas.at("/ProblemResponse/required")).anyMatch(field -> field.asText().equals("code"));
         assertThat(schemas.at("/TransferResponse/properties/reversal_id").isMissingNode()).isTrue();
     }
 

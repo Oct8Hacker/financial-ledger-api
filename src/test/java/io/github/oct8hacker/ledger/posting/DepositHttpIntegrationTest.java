@@ -65,18 +65,51 @@ class DepositHttpIntegrationTest {
     }
 
     @Test
+    void rejectsInvalidJsonBeforeClaimingOrPosting() throws Exception {
+        mvc.perform(deposit(UUID.randomUUID(), UUID.randomUUID().toString(), PostingFixtures.reference())
+                        .content("{"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.type").value("/problems/invalid-json"))
+                .andExpect(jsonPath("$.code").value("invalid_json"));
+
+        verifyNoInteractions(claims, postingService);
+    }
+
+    @Test
+    void reportsAnUnknownDepositWallet() throws Exception {
+        mvc.perform(deposit(UUID.randomUUID(), UUID.randomUUID().toString(), PostingFixtures.reference()))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.type").value("/problems/wallet-not-found"))
+                .andExpect(jsonPath("$.code").value("wallet_not_found"));
+    }
+
+    @Test
+    void rejectsRepeatedIdempotencyKeyBeforeClaimingOrPosting() throws Exception {
+        String key = UUID.randomUUID().toString();
+        mvc.perform(deposit(UUID.randomUUID(), key, PostingFixtures.reference()).header("Idempotency-Key", key))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.code").value("idempotency_key_malformed"));
+
+        verifyNoInteractions(claims, postingService);
+    }
+
+    @Test
     void commitsOneDepositAndReplaysItsExactHttpBytes() throws Exception {
         UUID wallet = new PostingFixtures(posting, db).newWallet("INR");
         String key = UUID.randomUUID().toString();
         String reference = UUID.randomUUID().toString();
         long beforeHead = db.queryForObject("SELECT last_seq FROM chain_head WHERE id = 1", Long.class);
         var request = post("/v1/wallets/{walletId}/deposits", wallet)
-                .header("Idempotency-Key", key)
+                .header("Idempotency-Key", "\"" + key + "\"")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\":125,\"reference_id\":\"" + reference + "\"}");
 
         byte[] original = mvc.perform(request)
                 .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                 .andExpect(jsonPath("$.type").value("deposit"))
@@ -89,8 +122,9 @@ class DepositHttpIntegrationTest {
         UUID transaction = db.queryForObject("SELECT id FROM transactions WHERE reference_id = ?",
                 UUID.class, reference);
         assertThat(transaction).isNotNull();
-        mvc.perform(request)
+        mvc.perform(deposit(wallet, key, reference))
                 .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                 .andExpect(content().bytes(original));
@@ -116,7 +150,9 @@ class DepositHttpIntegrationTest {
 
         mvc.perform(request)
                 .andExpect(status().isBadRequest())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value(problem.replace('-', '_')))
                 .andExpect(jsonPath("$.type").value("/problems/" + problem))
                 .andExpect(jsonPath("$.errors[0].pointer").value("/headers/Idempotency-Key"));
 
@@ -137,7 +173,9 @@ class DepositHttpIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\":125,\"reference_id\":\"transaction-open-test\"}"))
                 .andExpect(status().is(expectedStatus))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value(problem.replace('-', '_')))
                 .andExpect(jsonPath("$.type").value("/problems/" + problem))
                 .andExpect(jsonPath("$.status").value(expectedStatus));
         verifyNoInteractions(postingService);
@@ -168,7 +206,9 @@ class DepositHttpIntegrationTest {
         try {
             mvc.perform(deposit(wallet, key, reference))
                     .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.code").value("posting_unavailable"))
                     .andExpect(jsonPath("$.type").value("/problems/posting-unavailable"));
 
             assertThat(attempts).hasValue(3);
@@ -203,8 +243,10 @@ class DepositHttpIntegrationTest {
         try {
             byte[] original = mvc.perform(deposit(wallet, key, reference))
                     .andExpect(status().isNotFound())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                     .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
+                    .andExpect(jsonPath("$.code").value("posting_account_not_found"))
                     .andExpect(jsonPath("$.type").value("/problems/posting-account-not-found"))
                     .andReturn().getResponse().getContentAsByteArray();
 
@@ -215,6 +257,7 @@ class DepositHttpIntegrationTest {
 
             mvc.perform(deposit(wallet, key, reference))
                     .andExpect(status().isNotFound())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                     .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                     .andExpect(content().bytes(original));

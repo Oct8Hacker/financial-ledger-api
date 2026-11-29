@@ -72,7 +72,7 @@ public class TransferController {
             })
     @PostMapping(TransferRequest.PATH)
     public ResponseEntity<byte[]> transfer(HttpServletRequest request) throws IOException {
-        TransferRequest transfer = TransferRequest.parse(request.getHeader(IdempotencyKeyHeader.NAME),
+        TransferRequest transfer = TransferRequest.parse(IdempotencyKeyHeader.singleValue(request),
                 request.getContentType(), request.getInputStream());
         return posting.execute(transfer.key(), transfer.fingerprint(),
                 new PostingCommand.Transfer(transfer.sourceWalletId(), transfer.destinationWalletId(),
