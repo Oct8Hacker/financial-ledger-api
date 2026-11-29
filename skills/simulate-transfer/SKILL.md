@@ -1,7 +1,7 @@
 ---
 name: simulate-transfer
 description: Demonstrate the Financial Ledger API on a disposable local ledger. Fund two wallets, post a transfer, verify exact same-key replay and a concurrent debit race, and reconcile the ledger. Use for the Stage 3 skill evaluation or when asked to simulate a transfer end to end.
-compatibility: Requires Python 3.10 or newer, JDK 21 or newer and a local Docker engine at /var/run/docker.sock.
+compatibility: Requires Python 3.10 or newer, JDK 21 or newer and a local Docker engine (Docker Desktop on Windows).
 ---
 
 # simulate-transfer

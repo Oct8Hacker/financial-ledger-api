@@ -179,3 +179,12 @@ git diff --check
 The skill validator checked five skills with zero errors. The brain validator checked 30 notes with zero errors and warnings. All 11 Python validator tests passed.
 
 The posting assertions use `GET /v1/wallets/{walletId}` and `GET /v1/wallets/{walletId}/transactions`. The replay check compares the Location header without following it. The transfer read and 405 cases in the separate system test plan are outside this skill evaluation.
+
+### PR #62 portability review
+
+| Environment | Revision and scope | Result |
+|---|---|---|
+| Windows 11, Docker Desktop, Python 3.14.7, JDK 25 | Oct8Hacker tested `89b225b` and a scratch copy with the four Windows fixes. | The PR head had startup, checkpoint and teardown failures. The scratch copy passed all six steps and exited 0. The reviewer verified that the container, temporary directory and JVM were gone. [Review](https://github.com/Oct8Hacker/financial-ledger-api/pull/62) |
+| Linux, PostgreSQL 18.7 | Local follow-up patch, with the same packaged API. | All six steps passed, including identical 311-byte replay and unchanged histories. Forced HTTP 401 at reconciliation exited 1. Both runs removed the API listener, JVM, container, database volume and checkpoint directory. Neither generated key appeared in either report. |
+
+The Linux follow-up also verified the Windows Docker and process-tree command arguments with mocks, and confirmed that a Docker removal failure preserves the original Docker startup error. A live Windows run of this exact patch is pending.

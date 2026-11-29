@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -100,7 +101,7 @@ def evaluate(port, admin_key):
 
     def pass_step(message):
         nonlocal step
-        print(f"[PASS] {STEPS[step]} — {message}")
+        print(f"[PASS] {STEPS[step]} - {message}")
         step += 1
 
     step = 0
@@ -172,7 +173,7 @@ def evaluate(port, admin_key):
     except (CheckFailed, BrokenBarrierError, HTTPException, OSError, ValueError, KeyError, TypeError) as exc:
         # Untrusted response data and header errors can include credentials.
         reason = str(exc) if isinstance(exc, CheckFailed) else type(exc).__name__
-        print(f"[FAIL] {STEPS[step]} — {reason}")
+        print(f"[FAIL] {STEPS[step]} - {reason}")
         for skipped in STEPS[step + 1:]:
             print(f"[SKIP] {skipped}")
         return 1
@@ -181,8 +182,9 @@ def evaluate(port, admin_key):
 
 
 def docker(*args):
+    host = "npipe:////./pipe/docker_engine" if os.name == "nt" else "unix:///var/run/docker.sock"
     return subprocess.run(
-        ["docker", "--host", "unix:///var/run/docker.sock", *args],
+        ["docker", "--host", host, *args],
         check=True, capture_output=True, text=True, timeout=120,
     ).stdout.strip()
 
@@ -196,13 +198,39 @@ def wait_until(probe, description):
     raise CheckFailed(f"{description} did not become ready")
 
 
+def stop_server(server):
+    if server.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(server.pid)],
+                check=True, capture_output=True, timeout=10,
+            )
+            server.wait(timeout=10)
+            return
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if server.poll() is None:
+            server.kill()
+            server.wait()
+            raise CheckFailed("could not stop the disposable API process tree")
+        return
+    server.terminate()
+    try:
+        server.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait()
+
+
 @contextmanager
 def disposable_ledger(jar):
     name = f"simulate-transfer-{uuid4()}"
     with tempfile.TemporaryDirectory(prefix="simulate-transfer-") as directory:
         checkpoints = Path(directory)
         timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        (checkpoints / "0000000000.anchor").write_text(f"0|null|{0:064d}|{timestamp}\n")
+        (checkpoints / "0000000000.anchor").write_bytes(f"0|null|{0:064d}|{timestamp}\n".encode("ascii"))
         admin_key = base64.b64encode(os.urandom(32)).decode()
         # Supply only the runtime configuration needed by the child JVM.
         env = {
@@ -211,10 +239,15 @@ def disposable_ledger(jar):
             "LEDGER_HMAC_KEY": base64.b64encode(os.urandom(32)).decode(),
             "LEDGER_CHECKPOINT_DIR": directory,
         }
+        if os.name == "nt":
+            env.update({key: os.environ[key] for key in ("SYSTEMROOT", "TEMP", "TMP") if key in os.environ})
         try:
-            docker("run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::5432",
-                   "-e", "POSTGRES_DB=ledger", "-e", "POSTGRES_USER=ledger",
-                   "-e", "POSTGRES_PASSWORD=ledger_local_only", "postgres:18")
+            try:
+                docker("run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::5432",
+                       "-e", "POSTGRES_DB=ledger", "-e", "POSTGRES_USER=ledger",
+                       "-e", "POSTGRES_PASSWORD=ledger_local_only", "postgres:18")
+            except (OSError, subprocess.SubprocessError):
+                raise CheckFailed("docker run could not start disposable PostgreSQL on the local engine") from None
 
             def postgres_ready():
                 try:
@@ -244,19 +277,19 @@ def disposable_ledger(jar):
                     wait_until(api_ready, "ledger API")
                     yield port, admin_key
                 finally:
-                    if server.poll() is None:
-                        server.terminate()
-                        try:
-                            server.wait(timeout=10)
-                        except subprocess.TimeoutExpired:
-                            server.kill()
-                            server.wait()
+                    stop_server(server)
         finally:
+            original_error = sys.exc_info()[0] is not None
             try:
                 docker("rm", "-f", "-v", name)
-            except subprocess.CalledProcessError as exc:
-                if "No such container" not in exc.stderr:
-                    raise CheckFailed("could not remove the disposable PostgreSQL container") from None
+            except (OSError, subprocess.SubprocessError) as exc:
+                missing = isinstance(exc, subprocess.CalledProcessError) and "No such container" in exc.stderr
+                if not missing:
+                    message = "could not remove the disposable PostgreSQL container"
+                    if original_error:
+                        print(f"[FAIL] Cleanup - {message}")
+                    else:
+                        raise CheckFailed(message) from None
 
 
 def main():
@@ -271,7 +304,7 @@ def main():
             result = evaluate(port, admin_key)
     except (CheckFailed, OSError, ValueError, subprocess.SubprocessError) as exc:
         reason = str(exc) if isinstance(exc, CheckFailed) else type(exc).__name__
-        print(f"[FAIL] Disposable ledger — {reason}")
+        print(f"[FAIL] Disposable ledger - {reason}")
         result = 1
     print("RESULT: PASS" if result == 0 else "RESULT: FAIL")
     return result
