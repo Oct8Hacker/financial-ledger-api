@@ -6,7 +6,7 @@
 #   --keep-running   after a fully successful run, leave the server (and the database) running
 #
 # Exit code: 0 when every step passed, 1 when a step failed, 2 on a usage error,
-#            3 when reconciliation was inconclusive (a hash-chain mismatch under throwaway keys),
+#            3 when reconciliation was inconclusive (only a hash_mismatch, under throwaway keys),
 #            130 when interrupted (Ctrl-C) or terminated.
 # Logs: target/local-check/step-N.log
 # Works in Git Bash (Windows), macOS and Linux. Needs JDK 21+, Docker with Compose, curl.
@@ -465,12 +465,19 @@ if [ -z "$FAILED_AT" ]; then
     failed_checks="$(grep -oE '"name":"[a-z_]+","result":"fail"' "$LOG_DIR/reconciliation-body.json" 2>/dev/null \
         | sed -E 's/"name":"([a-z_]+)".*/\1/' | sort -u | tr '\n' ' ' | sed 's/ $//')"
     key_independent="$(printf '%s\n' $failed_checks | grep -v -x -e hash_chain -e '' | tr '\n' ' ' | sed 's/ $//')"
-    printf 'GET /v1/health: HTTP %s\n%s\nGET /v1/reconciliation: HTTP %s, status %s, failed checks: %s (body in reconciliation-body.json)\n' \
-        "$status" "$body" "$recon_status" "${recon:-none}" "${failed_checks:-none}" >"$LOG_DIR/step-4.log"
+    # The hash_chain check's failure reasons. Only hash_mismatch (a MAC that does not verify) can come from
+    # another key; a sequence gap, a predecessor mismatch, bad metadata, a checkpoint or head problem cannot.
+    chain_reasons="$(tr -d '\r\n' <"$LOG_DIR/reconciliation-body.json" 2>/dev/null \
+        | sed -n 's/.*"name":"hash_chain"//p' | sed 's/{"name":".*//' \
+        | grep -oE '"reason":"[a-z_]+"' | sed -E 's/"reason":"([a-z_]+)"/\1/' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+    printf 'GET /v1/health: HTTP %s\n%s\nGET /v1/reconciliation: HTTP %s, status %s, failed checks: %s, hash_chain reasons: %s (body in reconciliation-body.json)\n' \
+        "$status" "$body" "$recon_status" "${recon:-none}" "${failed_checks:-none}" "${chain_reasons:-none}" \
+        >"$LOG_DIR/step-4.log"
     if ! { [ "$status" = "200" ] && echo "$body" | grep -q '"status":"ok"' && echo "$body" | grep -q '"database":"ok"'; }; then
         record 4 FAIL $((SECONDS - start)) "health: ${status:-no response} ${body}"
     elif [ "$recon_status" != "200" ] || [ -z "$recon" ]; then
-        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation: HTTP ${recon_status:-no response} (see step-4.log)"
+        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation: HTTP ${recon_status:-no response}: read the \
+problem details in reconciliation-body.json (a 503 can mean a missing checkpoint archive)"
     elif [ "$recon" = "ok" ]; then
         record 4 PASS $((SECONDS - start)) "health ok; reconciliation ok"
     elif [ -n "$key_independent" ] || [ -z "$failed_checks" ]; then
@@ -478,12 +485,16 @@ if [ -z "$FAILED_AT" ]; then
         record 4 FAIL $((SECONDS - start)) "health ok; reconciliation mismatch in ${key_independent:-unnamed checks}: \
 see reconciliation-body.json"
     elif [ "$STABLE_KEYS" -eq 1 ]; then
-        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation mismatch in hash_chain with stable keys: see \
-reconciliation-body.json (entries from an older key? reset with docker compose down -v)"
+        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation mismatch in hash_chain (${chain_reasons:-no \
+reason}) with stable keys: read reconciliation-body.json"
+    elif [ "$chain_reasons" != "hash_mismatch" ]; then
+        # A structural break: no key explains a missing sequence, a broken link or a moved head.
+        record 4 FAIL $((SECONDS - start)) "health ok; hash_chain ${chain_reasons:-failure without a reason} is a \
+structural break that no key explains: read reconciliation-body.json"
     else
-        # Earlier entries hashed with other throwaway keys look exactly like a tampered chain: no verdict.
-        record 4 INCONCLUSIVE $((SECONDS - start)) "health ok; hash_chain mismatch under throwaway keys cannot \
-be told apart from tampering: set LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY in .env, or reset with docker compose down -v"
+        # Entries hashed with other throwaway keys fail exactly like a tampered MAC: no verdict either way.
+        record 4 INCONCLUSIVE $((SECONDS - start)) "health ok; hash_mismatch under throwaway keys cannot be told \
+apart from tampering: read reconciliation-body.json, then rerun with your own LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY"
     fi
 fi
 

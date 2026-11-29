@@ -121,3 +121,30 @@ Function-level cases for the genesis writer, run against the function extracted 
 | G4 Listing fails | Error; nothing written | Pass |
 | G5 Folder cannot be created | Error | Pass |
 | G6 Temporary file cannot be written | Error; no anchor | Pass |
+
+### Stage 3 update: PR #57 second review
+
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Same machine and versions as above. Changes under test: under throwaway keys, step 4 is `INCONCLUSIVE` only when every `hash_chain` failure has the reason `hash_mismatch`; any other reason fails as a structural break. Step 4 output points at `reconciliation-body.json` or the 503 problem details and never suggests `docker compose down -v`. Each synthetic case was also run with the script from 3e6d6a2 ("baseline"). Human review remains pending.
+
+| Case | Setup and expected behavior | Observed | Result |
+|---|---|---|---|
+| L27 Sequence gap, throwaway keys | Fresh database, one PASS run, then an owner-role insert of entries at sequences s+2 and s+3 (nothing at s+1), no keys. Expect FAIL, not INCONCLUSIVE. | Step 4 FAIL "hash_chain sequence_gap is a structural break that no key explains", reasons `sequence_gap`, exit 1. | Pass |
+| L22b again | Fresh database, one PASS run, then the balanced deposit pair with bogus hashes, no keys. Expect INCONCLUSIVE. | Step 4 INCONCLUSIVE "hash_mismatch under throwaway keys cannot be told apart from tampering", reasons `hash_mismatch`, exit 3. | Pass |
+
+Both series started with a fresh-database run that passed steps 0–4 (exit 0). No report or log contains a key or `down -v`.
+
+Synthetic cases run the script's step 4 block unchanged, with only the HTTP call replaced by a stub that serves a fixed response. Every case also checks that the output does not contain `down -v`.
+
+| Case | Response | Expected | Fixed | Baseline |
+|---|---|---|---|---|
+| S1 | `ok` | PASS | Pass | Pass |
+| S2 | `hash_chain` `hash_mismatch`, throwaway keys | INCONCLUSIVE | Pass | Verdict right, but suggests `down -v` |
+| S3 (6 cases) | `hash_chain` with `sequence_gap`, `predecessor_mismatch`, `invalid_entry_metadata`, `checkpoint_mismatch`, `checkpoint_entry_missing` or `head_mismatch`, throwaway keys | FAIL "structural break" | Pass | Fail (INCONCLUSIVE) |
+| S4 | `hash_chain` `hash_mismatch`, stable keys | FAIL | Pass | Verdict right, but suggests `down -v` |
+| S5 | `hash_chain` `sequence_gap`, stable keys | FAIL naming the reason | Pass | Fail (no reason, suggests `down -v`) |
+| S6 | `wallet_balances` and `hash_chain`, throwaway keys | FAIL naming `wallet_balances` | Pass | Pass |
+| S7 | `currency_totals`, throwaway keys | FAIL naming `currency_totals` | Pass | Pass |
+| S8 | HTTP 503 with problem details | FAIL pointing at the problem details | Pass | Fail (only "see step-4.log") |
+| S9 | `hash_chain` failure with no reason, throwaway keys | FAIL | Pass | Fail (INCONCLUSIVE) |
+
+Fixed: 14 of 14. Baseline: 3 of 14.
