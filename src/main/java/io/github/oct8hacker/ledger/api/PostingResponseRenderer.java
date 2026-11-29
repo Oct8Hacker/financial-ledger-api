@@ -36,6 +36,21 @@ public class PostingResponseRenderer {
         return new StoredResponse(outcome.status, json.writeValueAsBytes(body), location);
     }
 
+    /**
+     * A transfer read back with {@code GET} (FR-2.14, FR-4.7): the same fields as its creation response, plus
+     * {@code reversal_id} once a reversal exists. Never stored, so it has no Location.
+     */
+    public StoredResponse transferRead(TransactionValues transaction, UUID debitAccountId, CreditEntry credit,
+            UUID reversalId) {
+        ObjectNode body = successBody("transfer", transaction, credit)
+                .put("source_wallet_id", debitAccountId.toString())
+                .put("destination_wallet_id", credit.accountId().toString());
+        if (reversalId != null) {
+            body.put("reversal_id", reversalId.toString());
+        }
+        return new StoredResponse(HttpStatus.OK.value(), json.writeValueAsBytes(body), null);
+    }
+
     /** Provisional response for an admin reversal (FR-4.3). */
     public StoredResponse reversal(TransactionValues transaction, UUID originalTransferId, long amount) {
         ObjectNode body = json.createObjectNode()
