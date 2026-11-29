@@ -60,7 +60,7 @@ class IdempotencyClaimIntegrationTest {
         }).when(repo).insert(any(Claim.class));
 
         Claim claim = outer.execute(status -> {
-            var result = new IdempotencyService(repo, manager).claim(key, FIRST);
+            var result = new IdempotencyService(repo, manager).claim(key, FIRST, new ClaimBudget());
             status.setRollbackOnly();
             return ((ClaimResult.Claimed) result).claim();
         });
@@ -79,8 +79,8 @@ class IdempotencyClaimIntegrationTest {
     void completedClaimReplaysExactBytesOrRejectsAMismatch() {
         seed(false);
         complete();
-        assertReplay(service.claim(key, FIRST));
-        assertThat(service.claim(key, DIFFERENT)).isInstanceOf(ClaimResult.PayloadMismatch.class);
+        assertReplay(service.claim(key, FIRST, new ClaimBudget()));
+        assertThat(service.claim(key, DIFFERENT, new ClaimBudget())).isInstanceOf(ClaimResult.PayloadMismatch.class);
     }
 
     @ParameterizedTest
@@ -88,9 +88,9 @@ class IdempotencyClaimIntegrationTest {
     void inProgressReturnsConflictWithoutChangingTheRow(boolean expired) {
         seed(expired);
         var before = db.queryForMap("SELECT * FROM idempotency_keys WHERE key_hash = ?", key.hash());
-        assertThat(service.claim(key, DIFFERENT)).isInstanceOf(ClaimResult.InProgress.class);
+        assertThat(service.claim(key, DIFFERENT, new ClaimBudget())).isInstanceOf(ClaimResult.InProgress.class);
         if (!expired) {
-            assertThat(service.claim(key, FIRST)).isInstanceOf(ClaimResult.InProgress.class);
+            assertThat(service.claim(key, FIRST, new ClaimBudget())).isInstanceOf(ClaimResult.InProgress.class);
         }
         assertThat(db.queryForMap("SELECT * FROM idempotency_keys WHERE key_hash = ?", key.hash()))
                 .usingRecursiveComparison().isEqualTo(before);
@@ -107,7 +107,8 @@ class IdempotencyClaimIntegrationTest {
             return call.callRealMethod();
         }).when(repo).find(any(byte[].class));
 
-        assertThat(new IdempotencyService(repo, manager).claim(key, sameFingerprint ? FIRST : DIFFERENT))
+        var claims = new IdempotencyService(repo, manager);
+        assertThat(claims.claim(key, sameFingerprint ? FIRST : DIFFERENT, new ClaimBudget()))
                 .isInstanceOf(ClaimResult.InProgress.class);
         verify(repo, times(0)).takeOver(any(Claim.class));
         assertThat(owner()).isEqualTo(originalOwner);
@@ -118,12 +119,12 @@ class IdempotencyClaimIntegrationTest {
         seed(true);
         UUID originalOwner = owner();
         var createdAt = db.queryForMap("SELECT created_at FROM idempotency_keys WHERE key_hash = ?", key.hash());
-        var result = (ClaimResult.Claimed) service.claim(key, FIRST);
+        var result = (ClaimResult.Claimed) service.claim(key, FIRST, new ClaimBudget());
 
         assertThat(result.claim().ownerToken()).isNotEqualTo(originalOwner).isEqualTo(owner());
         assertThat(db.queryForMap("SELECT created_at FROM idempotency_keys WHERE key_hash = ?", key.hash()))
                 .isEqualTo(createdAt);
-        assertThat(service.claim(key, FIRST)).isInstanceOf(ClaimResult.InProgress.class);
+        assertThat(service.claim(key, FIRST, new ClaimBudget())).isInstanceOf(ClaimResult.InProgress.class);
     }
 
     @Test
@@ -138,8 +139,8 @@ class IdempotencyClaimIntegrationTest {
         var claimService = new IdempotencyService(repo, manager);
 
         try (var workers = Executors.newFixedThreadPool(2)) {
-            var first = workers.submit(() -> claimService.claim(key, FIRST));
-            var second = workers.submit(() -> claimService.claim(key, FIRST));
+            var first = workers.submit(() -> claimService.claim(key, FIRST, new ClaimBudget()));
+            var second = workers.submit(() -> claimService.claim(key, FIRST, new ClaimBudget()));
             ClaimResult firstResult = first.get(10, TimeUnit.SECONDS);
             ClaimResult secondResult = second.get(10, TimeUnit.SECONDS);
             ClaimResult winner = firstResult instanceof ClaimResult.Claimed ? firstResult : secondResult;
@@ -186,7 +187,7 @@ class IdempotencyClaimIntegrationTest {
             return false;
         }).when(repo).takeOver(any(Claim.class));
 
-        ClaimResult result = new IdempotencyService(repo, manager).claim(key, FIRST);
+        ClaimResult result = new IdempotencyService(repo, manager).claim(key, FIRST, new ClaimBudget());
 
         switch (finalState) {
             case ELIGIBLE -> assertThat(result).isInstanceOf(ClaimResult.Unavailable.class);
@@ -218,10 +219,50 @@ class IdempotencyClaimIntegrationTest {
             }).when(repo).find(any(byte[].class));
         }
 
-        ClaimResult result = new IdempotencyService(repo, manager).claim(key, FIRST);
+        ClaimResult result = new IdempotencyService(repo, manager).claim(key, FIRST, new ClaimBudget());
 
         assertThat(result).isInstanceOf(keepVanishing ? ClaimResult.Unavailable.class : ClaimResult.Claimed.class);
         verify(repo, times(keepVanishing ? 3 : 2)).insert(any(Claim.class));
+    }
+
+    @Test
+    void insertBudgetCarriesAcrossCallsAndExhaustionStillReadsTheRow() {
+        var repo = spy(new JdbcIdempotencyRepository(db));
+        var claims = new IdempotencyService(repo, manager);
+        var budget = new ClaimBudget();
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertThat(claims.claim(key, FIRST, budget)).isInstanceOf(ClaimResult.Claimed.class);
+            deleteClaim();
+        }
+        assertThat(claims.claim(key, FIRST, budget)).isInstanceOf(ClaimResult.Unavailable.class);
+
+        seed(false);
+        assertThat(claims.claim(key, FIRST, budget)).isInstanceOf(ClaimResult.InProgress.class);
+        complete();
+        assertReplay(claims.claim(key, FIRST, budget));
+        assertThat(claims.claim(key, DIFFERENT, budget)).isInstanceOf(ClaimResult.PayloadMismatch.class);
+        verify(repo, times(3)).insert(any(Claim.class));
+    }
+
+    @Test
+    void takeoverBudgetCarriesAcrossCallsIndependentlyOfInsertBudget() {
+        var repo = spy(new JdbcIdempotencyRepository(db));
+        var claims = new IdempotencyService(repo, manager);
+        var budget = new ClaimBudget();
+        seed(true);
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertThat(claims.claim(key, FIRST, budget)).isInstanceOf(ClaimResult.Claimed.class);
+            expireClaim();
+        }
+        assertThat(claims.claim(key, FIRST, budget)).isInstanceOf(ClaimResult.Unavailable.class);
+        assertThat(claims.claim(key, DIFFERENT, budget)).isInstanceOf(ClaimResult.InProgress.class);
+        complete();
+        assertReplay(claims.claim(key, FIRST, budget));
+        assertThat(claims.claim(key, DIFFERENT, budget)).isInstanceOf(ClaimResult.PayloadMismatch.class);
+        verify(repo, times(3)).takeOver(any(Claim.class));
+        verify(repo, times(3)).insert(any(Claim.class));
     }
 
     private void concurrently(Runnable change) {

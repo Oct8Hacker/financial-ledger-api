@@ -1,6 +1,7 @@
 package io.github.oct8hacker.ledger.idempotency;
 
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,8 +13,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class IdempotencyService {
     private static final Logger LOG = LoggerFactory.getLogger(IdempotencyService.class);
-    private static final int MAX_INSERT_ATTEMPTS = 3;
-    private static final int MAX_TAKEOVER_ATTEMPTS = 3;
 
     private final JdbcIdempotencyRepository repository;
     private final TransactionTemplate transaction;
@@ -25,9 +24,10 @@ public class IdempotencyService {
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
-    public ClaimResult claim(IdempotencyKey key, RequestFingerprint fingerprint) {
+    public ClaimResult claim(IdempotencyKey key, RequestFingerprint fingerprint, ClaimBudget budget) {
+        Objects.requireNonNull(budget);
         var candidate = new Claim(key.hash(), UUID.randomUUID(), fingerprint);
-        return transaction.execute(status -> claim(candidate));
+        return transaction.execute(status -> claim(candidate, budget));
     }
 
     public void release(Claim claim) {
@@ -41,20 +41,17 @@ public class IdempotencyService {
         }
     }
 
-    private ClaimResult claim(Claim candidate) {
-        int insertAttempts = 1;
-        int takeoverAttempts = 0;
-        if (repository.insert(candidate)) {
+    private ClaimResult claim(Claim candidate, ClaimBudget budget) {
+        if (budget.tryInsert() && repository.insert(candidate)) {
             return new ClaimResult.Claimed(candidate);
         }
 
         while (true) {
             var existing = repository.find(candidate.keyHash());
             if (existing.isEmpty()) {
-                if (insertAttempts == MAX_INSERT_ATTEMPTS) {
+                if (!budget.tryInsert()) {
                     return new ClaimResult.Unavailable();
                 }
-                insertAttempts++;
                 if (repository.insert(candidate)) {
                     return new ClaimResult.Claimed(candidate);
                 }
@@ -69,10 +66,9 @@ public class IdempotencyService {
             if (!row.expired() || !sameFingerprint) {
                 return new ClaimResult.InProgress();
             }
-            if (takeoverAttempts == MAX_TAKEOVER_ATTEMPTS) {
+            if (!budget.tryTakeover()) {
                 return new ClaimResult.Unavailable();
             }
-            takeoverAttempts++;
             if (repository.takeOver(candidate)) {
                 return new ClaimResult.Claimed(candidate);
             }

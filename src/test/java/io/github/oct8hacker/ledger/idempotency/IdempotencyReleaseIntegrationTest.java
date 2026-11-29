@@ -73,7 +73,7 @@ class IdempotencyReleaseIntegrationTest {
 
         assertThat(db.queryForObject("SELECT owner_token FROM idempotency_keys WHERE key_hash = ?",
                 UUID.class, key.hash())).isEqualTo(replacement.ownerToken());
-        assertThat(service.claim(key, FINGERPRINT)).isInstanceOf(ClaimResult.InProgress.class);
+        assertThat(service.claim(key, FINGERPRINT, new ClaimBudget())).isInstanceOf(ClaimResult.InProgress.class);
     }
 
     @Test
@@ -84,7 +84,7 @@ class IdempotencyReleaseIntegrationTest {
 
         service.release(current);
 
-        assertThat(service.claim(key, FINGERPRINT)).isInstanceOfSatisfying(ClaimResult.Replay.class,
+        assertThat(service.claim(key, FINGERPRINT, new ClaimBudget())).isInstanceOfSatisfying(ClaimResult.Replay.class,
                 replay -> assertThat(replay.response().status()).isEqualTo(201));
     }
 
@@ -104,10 +104,10 @@ class IdempotencyReleaseIntegrationTest {
 
         assertThat(db.queryForObject("SELECT owner_token FROM idempotency_keys WHERE key_hash = ?",
                 UUID.class, key.hash())).isEqualTo(current.ownerToken());
-        assertThat(service.claim(key, FINGERPRINT)).isInstanceOf(ClaimResult.InProgress.class);
+        assertThat(service.claim(key, FINGERPRINT, new ClaimBudget())).isInstanceOf(ClaimResult.InProgress.class);
     }
 
     private Claim claim() {
-        return ((ClaimResult.Claimed) service.claim(key, FINGERPRINT)).claim();
+        return ((ClaimResult.Claimed) service.claim(key, FINGERPRINT, new ClaimBudget())).claim();
     }
 }

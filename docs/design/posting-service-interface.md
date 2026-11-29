@@ -44,9 +44,8 @@ Business rejections and reference replays for deposits and transfers commit too,
 ```java
 // W4: outside the posting transaction
 interface IdempotencyService {
-    // Resolves expired leases and vanished rows using the separate budgets in §6.
-    // A new call after ClaimLostException uses fresh budgets.
-    ClaimResult claim(IdempotencyKey key, RequestFingerprint fp);   // method + path are inside fp (ADR-003 §2)
+    // W3 creates one budget and passes it to the initial claim and every recovery call (§6).
+    ClaimResult claim(IdempotencyKey key, RequestFingerprint fp, ClaimBudget budget);   // method + path are inside fp (ADR-003 §2)
 
     // Guarded by owner_token. Called once, after the outer @Retryable gives up,
     // and only after a known rollback. 0 rows or a DB error: log and continue;
@@ -108,7 +107,7 @@ sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejecti
 |---|---|---|---|
 | Deadlock `40P01`, serialization `40001` | Yes, chosen by SQLState (see rule below): whole transaction, 3 attempts in total, same `Claim` | 503 if exhausted | Released once (known rollback) |
 | Lock timeout `55P03`, statement timeout `57014` | **No** (not `40P01`/`40001`, see rule below) | 503 | Released |
-| `ClaimLostException` (0-row guarded update) | **No** | After rollback, W3 calls `claim()` again and applies the normal claim outcomes, including replay, 409, 422, and 503 on budget exhaustion, with fresh budgets (§6) | Ownership lost. Skip release. |
+| `ClaimLostException` (0-row guarded update) | **No** | After rollback, W3 calls `claim()` again and applies the normal claim outcomes, including replay, 409, 422, and 503 on budget exhaustion, using the same request budget (§6) | Ownership lost. Skip release. |
 | `23505` on `reference_id` | No: a bug while the single chain head holds | 500, logged | Released |
 | Connection lost **during COMMIT** (outcome unknown) | No | 503 (agreed, PR #44; to be added to ADR-003) | **Kept**: a retry replays or takes over after the lease |
 
@@ -129,4 +128,4 @@ sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejecti
 5. **Test seams** for ADR-003's deterministic tests: **Decided (Oct8Hacker, PR #44).** Three hooks: after the claim and before posting (lease expiry); inside the posting transaction after the head lock (409 test); after the balance update (TQ-2).
 6. **Cleanup job** (expired keys, hourly): **Agreed (Oct8Hacker, PR #44).** It belongs to W4 and never touches ledger tables (LD-9).
 7. **503 on unknown COMMIT outcome:** **Agreed (Oct8Hacker, PR #44).** Respond 503 and keep the claim; to be added to ADR-003.
-8. **W4 claim takeover budget (FR-2.8, FR-2.9).** Allow at most three guarded takeover updates per `claim()` call. A new call after `ClaimLostException` starts with fresh takeover and insert budgets. After a zero-row update, including the third, reread and apply the normal claim rules. If the final reread still finds an expired `in_progress` row with the same fingerprint, return `Unavailable` (503) without a fourth takeover update. A vanished row still uses the separate three-attempt insert budget from ADR-003 §4.3. A lease equal to the transaction's SQL `now()` is live.
+8. **W4 claim budgets (FR-2.8, FR-2.9).** W3 creates one `ClaimBudget` per request and reuses it after each `ClaimLostException`. W4 allows up to three inserts (including the initial insert) and three guarded takeover updates across all calls. After a zero-row write or when the insert budget is already exhausted, read the row and apply the normal rules. A completed row yields replay or 422. A live lease or an in-progress row with a different fingerprint yields 409. Only return `Unavailable` (503) when the row is missing and the insert budget is exhausted, or when a matching expired row requires a takeover and the takeover budget is exhausted. A lease equal to the transaction’s SQL `now()` is live.
