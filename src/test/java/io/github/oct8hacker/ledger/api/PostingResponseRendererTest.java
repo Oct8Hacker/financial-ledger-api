@@ -124,7 +124,7 @@ class PostingResponseRendererTest {
     @ParameterizedTest
     @CsvSource({
         "currency-mismatch, Currency mismatch, The source and destination wallets must use the same currency.",
-        "insufficient-funds, Insufficient funds, The source wallet has insufficient funds for this transfer."
+        "insufficient-funds, Insufficient funds, The wallet to be debited has insufficient funds."
     })
     void rendersAndWritesTransferRejection(String reason, String title, String detail) throws Exception {
         StoredResponse response = renderRejection(renderer, reason);

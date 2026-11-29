@@ -37,6 +37,18 @@ public class PostingResponseRenderer {
         return new StoredResponse(outcome.status, json.writeValueAsBytes(body), location);
     }
 
+    /** Provisional response for an admin reversal (FR-4.3). */
+    public StoredResponse reversal(TransactionValues transaction, UUID originalTransferId, long amount) {
+        ObjectNode body = json.createObjectNode()
+                .put("id", transaction.id().toString())
+                .put("type", "reversal")
+                .put("original_transfer_id", originalTransferId.toString())
+                .put("created_at", UTC_MICROS.format(transaction.createdAt()))
+                .put("currency", transaction.currency())
+                .put("amount", amount);
+        return new StoredResponse(HttpStatus.CREATED.value(), json.writeValueAsBytes(body), null);
+    }
+
     private ObjectNode successBody(String type, TransactionValues transaction, CreditEntry credit) {
         return json.createObjectNode()
                 .put("id", transaction.id().toString())
@@ -76,23 +88,44 @@ public class PostingResponseRenderer {
         return storedProblem(problem);
     }
 
-    /** Renders a transfer that would take the source wallet below zero (FR-2.7). */
+    /** Renders a debit that would take the wallet below zero (FR-2.7, FR-4.6). */
     public StoredResponse insufficientFunds() {
         return storedProblem(rejection("/problems/insufficient-funds", "Insufficient funds",
-                "The source wallet has insufficient funds for this transfer."));
+                "The wallet to be debited has insufficient funds."));
+    }
+
+    public StoredResponse sameWallet() {
+        return storedProblem(rejection("/problems/same-wallet", "Same wallet",
+                "The source and destination wallets must be different."));
+    }
+
+    public StoredResponse transferNotFound() {
+        return storedProblem(problem(HttpStatus.NOT_FOUND, "/problems/transfer-not-found", "Transfer not found",
+                "No transfer exists with that ID."));
+    }
+
+    public StoredResponse transferAlreadyReversed() {
+        return storedProblem(rejection("/problems/transfer-already-reversed", "Transfer already reversed",
+                "The transfer has already been reversed."));
+    }
+
+    public StoredResponse transactionNotReversible() {
+        return storedProblem(rejection("/problems/transaction-not-reversible", "Transaction not reversible",
+                "Only a transfer can be reversed."));
     }
 
     /** Renders a missing account rejection decided inside posting (ADR-003 §4.5). */
     public StoredResponse postingAccountNotFound() {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
-                "An account required for this posting could not be found.");
-        problem.setType(URI.create("/problems/posting-account-not-found"));
-        problem.setTitle("Posting account not found");
-        return storedProblem(problem);
+        return storedProblem(problem(HttpStatus.NOT_FOUND, "/problems/posting-account-not-found",
+                "Posting account not found", "An account required for this posting could not be found."));
     }
 
     private static ProblemDetail rejection(String type, String title, String detail) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, detail);
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, type, title, detail);
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String type, String title, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setType(URI.create(type));
         problem.setTitle(title);
         return problem;
