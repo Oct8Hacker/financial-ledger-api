@@ -25,9 +25,9 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
    | 0 Preflight | Checks `java -version` (21 or newer), that Docker points at the **local** engine and is running, that no JVM/Maven options set Spring or database settings, and that the port is free; starts PostgreSQL 18 with `docker compose up -d --wait db` and reads its local port | everything is present, local and healthy; lists any database variables it is ignoring |
    | 1 Build | `./mvnw -B -DskipTests package` (limit 5 min) | exit code 0 and an application jar in `target/` |
    | 2 Tests | `./mvnw -B verify`: Checkstyle and every test, against the `ledger_test` database (limit 10 min, TQ-5) | exit code 0; reports run / failed / errors / skipped counts and failed test names |
-   | 3 Start server | Runs the jar on the chosen port with your `LEDGER_HMAC_KEY` and `LEDGER_ADMIN_KEY` from the environment or `.env`, or else throwaway keys for this run (NFR-8, never printed); points `LEDGER_CHECKPOINT_DIR` at `.local/checkpoints` and writes the genesis record there if the folder is new | the port answers within 60 s and the process is alive; fails if only one of the two keys is set |
-   | 4 Read-only API | `GET /v1/health` (a read-only database query, SRS section 4.1, TBD-6), then `GET /v1/reconciliation` with the admin key (FR-5, never changes data, FR-5.10) | health is 200 with `"status":"ok"` and `"database":"ok"`, and reconciliation is 200 with `ok`. A `mismatch` passes with a note when the keys are throwaway (earlier entries used other keys) and fails when your own keys are set |
-   | 5 Report | Stops the server (unless `--keep-running`), stops the database container only if this run started it, prints the report | exit code 0 if every step passed, 1 otherwise |
+   | 3 Start server | Runs the jar on the chosen port with your `LEDGER_HMAC_KEY` and `LEDGER_ADMIN_KEY` from the environment or `.env`, or else throwaway keys for this run (NFR-8, never printed); uses your `LEDGER_CHECKPOINT_DIR` as it is, never writing to it; otherwise points it at the script-managed `.local/checkpoints` and, if that folder is empty, publishes the genesis record atomically without replacing an existing file | the port answers within 60 s and the process is alive; fails if only one of the two keys is set or the managed folder cannot be prepared |
+   | 4 Read-only API | `GET /v1/health` (a read-only database query, SRS section 4.1, TBD-6), then `GET /v1/reconciliation` with the admin key (FR-5, never changes data, FR-5.10). Both requests go to `127.0.0.1` only, with `curl -q --noproxy '*'`, so no curl config file or proxy setting applies | health is 200 with `"status":"ok"` and `"database":"ok"`, and reconciliation is 200 with `ok`. A `mismatch` in `currency_totals`, `wallet_balances` or `transaction_balance` fails whatever the keys. A `mismatch` only in `hash_chain` fails with your own keys and is `INCONCLUSIVE` with throwaway keys, because earlier entries hashed with other keys look the same as tampering |
+   | 5 Report | Stops the server (unless `--keep-running`), stops the database container only if this run started it, prints the report | exit code 0 if every step passed, 3 if step 4 was inconclusive, 1 otherwise |
 
    When a step fails, every later step is reported `SKIP`, so the report shows which step broke (SK-2.2).
 
@@ -41,7 +41,7 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
    - Step 1: a compile error.
    - Step 2: a failing test or a Checkstyle violation.
    - Step 3: the database settings or a port conflict; see `step-3.log`.
-   - Step 4: a 503 with problem details means the server is up but cannot reach the database. A reconciliation `mismatch` with your own keys usually means the local ledger holds entries from an older key: reset it with `docker compose down -v`; `reconciliation-body.json` shows the failing check.
+   - Step 4: a 503 with problem details means the server is up but cannot reach the database. A reconciliation `mismatch` with your own keys usually means the local ledger holds entries from an older key: reset it with `docker compose down -v`; `reconciliation-body.json` shows the failing check. `INCONCLUSIVE` means only the hash chain failed under throwaway keys: set your own keys in `.env`, or reset the local ledger, and run again.
 3. **Do not fix anything as part of this skill.** Report what broke; fixing is a separate task.
 
 ## Report format
@@ -73,7 +73,7 @@ RESULT: FAIL at step 2  (log: target/local-check/step-2.log)
 - Report what happened. Never mark a step PASS that did not run or that timed out.
 
 ## Done when
-- [ ] Every step shows PASS, FAIL or SKIP with its time
+- [ ] Every step shows PASS, FAIL, INCONCLUSIVE or SKIP with its time
 - [ ] A failed step shows its reason and its log file
 - [ ] The server is stopped (unless `--keep-running`) and the database container is as it was found
 - [ ] The exit code matches the result

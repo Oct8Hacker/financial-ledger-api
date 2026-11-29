@@ -6,6 +6,7 @@
 #   --keep-running   after a fully successful run, leave the server (and the database) running
 #
 # Exit code: 0 when every step passed, 1 when a step failed, 2 on a usage error,
+#            3 when reconciliation was inconclusive (a hash-chain mismatch under throwaway keys),
 #            130 when interrupted (Ctrl-C) or terminated.
 # Logs: target/local-check/step-N.log
 # Works in Git Bash (Windows), macOS and Linux. Needs JDK 21+, Docker with Compose, curl.
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --keep-running) KEEP_RUNNING=1; shift ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
         *) usage_error "unknown option: $1" ;;
     esac
 done
@@ -173,12 +174,44 @@ env_file_value() {
         | sed -E "s/^[[:space:]]*(export[[:space:]]+)?$1=//; s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/"
 }
 
-random_key() {   # 32 random bytes, base64; never printed
-    if command -v openssl >/dev/null 2>&1; then
-        openssl rand -base64 32
-    else
-        head -c 32 /dev/urandom | base64
+# local_get PATH [CURL ARGS...]: a request to this run's server only. -q (first) skips every curl config
+# file and --noproxy '*' ignores proxy settings, so the admin key cannot leave this machine or reach a
+# configured trace; the URL is the loopback address, never a name to resolve.
+local_get() {
+    local path="$1"; shift
+    curl -q --noproxy '*' -s "$@" "http://127.0.0.1:$PORT$path"
+}
+
+# init_local_checkpoints DIR: for the script-managed folder only. Creates it and, when it is empty,
+# publishes the genesis record atomically: written to a temporary file outside the folder, then
+# hard-linked into place, which fails rather than replace an anchor that appeared meanwhile.
+init_local_checkpoints() {
+    local dir="$1" entries tmp anchor="$1/0000000000.anchor"
+    mkdir -p "$dir" || return 1
+    entries="$(ls -A "$dir")" || return 1
+    [ -z "$entries" ] || return 0
+    tmp="$(mktemp "$dir/../.genesis.XXXXXX")" || return 1
+    if ! printf '0|null|%s|%s\n' "$(printf '0%.0s' $(seq 1 64))" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$tmp"; then
+        rm -f "$tmp"
+        return 1
     fi
+    if ! ln "$tmp" "$anchor" 2>/dev/null && [ ! -e "$anchor" ]; then
+        rm -f "$tmp"
+        return 1
+    fi
+    rm -f "$tmp"
+}
+
+# random_key: 32 random bytes as canonical Base64 (44 characters), or nothing if no source produced one.
+# /dev/urandom first: openssl rand inside $( ) has failed on Git Bash with an fflush error and left an
+# unusable key. Never printed.
+random_key() {
+    local key
+    key="$(head -c 32 /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '\r\n')"
+    if ! [[ "$key" =~ ^[A-Za-z0-9+/]{43}=$ ]] && command -v openssl >/dev/null 2>&1; then
+        key="$(openssl rand -base64 32 2>/dev/null | tr -d '\r\n')"
+    fi
+    [[ "$key" =~ ^[A-Za-z0-9+/]{43}=$ ]] && printf '%s' "$key"
 }
 
 # ---- the only database this run may use -------------------------------------------------
@@ -369,20 +402,26 @@ if [ -z "$FAILED_AT" ]; then
     else
         HMAC_KEY="$(random_key)"
         ADMIN_KEY="$(random_key)"
+        if [ -z "$HMAC_KEY" ] || [ -z "$ADMIN_KEY" ]; then
+            key_problem="could not generate throwaway keys (/dev/urandom and openssl both failed)"
+        fi
     fi
-    # Retained checkpoints (ADR-004) for reconciliation: a local folder outside PostgreSQL. A new folder
-    # gets the genesis record; an existing one is used as it is.
+    # Retained checkpoints (ADR-004) for reconciliation, outside PostgreSQL. A folder set in
+    # LEDGER_CHECKPOINT_DIR is an archive: it is passed to the server as it is and never written. Only the
+    # script-managed .local/checkpoints is created and, when empty, given the genesis record.
     CHECKPOINT_DIR="${LEDGER_CHECKPOINT_DIR:-$(env_file_value LEDGER_CHECKPOINT_DIR)}"
-    CHECKPOINT_DIR="${CHECKPOINT_DIR:-.local/checkpoints}"
-    if [ -z "$key_problem" ] && ! mkdir -p "$CHECKPOINT_DIR" 2>/dev/null; then
-        key_problem="cannot create the checkpoint folder $CHECKPOINT_DIR"
-    fi
-    if [ -z "$key_problem" ] && [ -z "$(ls -A "$CHECKPOINT_DIR" 2>/dev/null)" ]; then
-        printf '0|null|%s|%s\n' "$(printf '0%.0s' $(seq 1 64))" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            >"$CHECKPOINT_DIR/0000000000.anchor"
+    : >"$LOG_DIR/step-3.log"
+    if [ -n "$CHECKPOINT_DIR" ]; then
+        CHECKPOINT_NOTE="checkpoints in $CHECKPOINT_DIR (configured, not written)"
+    else
+        CHECKPOINT_DIR=".local/checkpoints"
+        CHECKPOINT_NOTE="checkpoints in $CHECKPOINT_DIR"
+        if [ -z "$key_problem" ] && ! init_local_checkpoints "$CHECKPOINT_DIR" 2>>"$LOG_DIR/step-3.log"; then
+            key_problem="could not prepare the local checkpoint folder $CHECKPOINT_DIR (see step-3.log)"
+        fi
     fi
     if [ -n "$key_problem" ]; then
-        printf '%s\n' "$key_problem" >"$LOG_DIR/step-3.log"
+        printf '%s\n' "$key_problem" >>"$LOG_DIR/step-3.log"
         record 3 FAIL $((SECONDS - start)) "$key_problem"
     else
         # The command-line datasource URL outranks every other Spring setting.
@@ -401,7 +440,7 @@ if [ -z "$FAILED_AT" ]; then
     if [ -n "$key_problem" ]; then
         :
     elif [ "$up" -eq 1 ]; then
-        record 3 PASS $((SECONDS - start)) "port $PORT, $KEY_SOURCE, checkpoints in $CHECKPOINT_DIR"
+        record 3 PASS $((SECONDS - start)) "port $PORT, $KEY_SOURCE, $CHECKPOINT_NOTE"
     elif kill -0 "$SERVER_PID" 2>/dev/null; then
         record 3 FAIL $((SECONDS - start)) "server did not open port $PORT within 60s"
     else
@@ -414,35 +453,44 @@ fi
 if [ -z "$FAILED_AT" ]; then
     CURRENT_STEP=4
     start=$SECONDS
-    status="$(curl -s -o "$LOG_DIR/health-body.json" -w '%{http_code}' --max-time 15 "http://localhost:$PORT/v1/health")"
+    status="$(local_get /v1/health -o "$LOG_DIR/health-body.json" -w '%{http_code}' --max-time 15)"
     body="$(cat "$LOG_DIR/health-body.json" 2>/dev/null)"
     # Reconciliation never changes data (FR-5.10). The admin key reaches curl on stdin as a config line,
     # so it is never on a command line, in a file or in the logs.
     recon_status="$(printf 'header = "X-Admin-Key: %s"\n' "$ADMIN_KEY" \
-        | curl -s -K - -o "$LOG_DIR/reconciliation-body.json" -w '%{http_code}' --max-time 30 \
-            "http://localhost:$PORT/v1/reconciliation")"
+        | local_get /v1/reconciliation -K - -o "$LOG_DIR/reconciliation-body.json" -w '%{http_code}' --max-time 30)"
     recon="$(grep -m1 -oE '"status":"(ok|mismatch)"' "$LOG_DIR/reconciliation-body.json" 2>/dev/null \
         | sed -E 's/.*:"(.*)"/\1/')"
-    printf 'GET /v1/health: HTTP %s\n%s\nGET /v1/reconciliation: HTTP %s, status %s (body in reconciliation-body.json)\n' \
-        "$status" "$body" "$recon_status" "${recon:-none}" >"$LOG_DIR/step-4.log"
+    # The failed checks by name (docs/reconciliation.md). Only hash_chain depends on the HMAC key.
+    failed_checks="$(grep -oE '"name":"[a-z_]+","result":"fail"' "$LOG_DIR/reconciliation-body.json" 2>/dev/null \
+        | sed -E 's/"name":"([a-z_]+)".*/\1/' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+    key_independent="$(printf '%s\n' $failed_checks | grep -v -x -e hash_chain -e '' | tr '\n' ' ' | sed 's/ $//')"
+    printf 'GET /v1/health: HTTP %s\n%s\nGET /v1/reconciliation: HTTP %s, status %s, failed checks: %s (body in reconciliation-body.json)\n' \
+        "$status" "$body" "$recon_status" "${recon:-none}" "${failed_checks:-none}" >"$LOG_DIR/step-4.log"
     if ! { [ "$status" = "200" ] && echo "$body" | grep -q '"status":"ok"' && echo "$body" | grep -q '"database":"ok"'; }; then
         record 4 FAIL $((SECONDS - start)) "health: ${status:-no response} ${body}"
     elif [ "$recon_status" != "200" ] || [ -z "$recon" ]; then
         record 4 FAIL $((SECONDS - start)) "health ok; reconciliation: HTTP ${recon_status:-no response} (see step-4.log)"
     elif [ "$recon" = "ok" ]; then
         record 4 PASS $((SECONDS - start)) "health ok; reconciliation ok"
-    elif [ "$STABLE_KEYS" -eq 0 ]; then
-        # Entries from earlier runs were hashed with other throwaway keys, so the chain cannot verify.
-        record 4 PASS $((SECONDS - start)) "health ok; reconciliation mismatch (expected with throwaway keys and \
-earlier entries: set LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY in .env)"
-    else
-        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation mismatch with stable keys: see \
+    elif [ -n "$key_independent" ] || [ -z "$failed_checks" ]; then
+        # Totals, balances or transaction shape: wrong whatever the keys (FR-5).
+        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation mismatch in ${key_independent:-unnamed checks}: \
+see reconciliation-body.json"
+    elif [ "$STABLE_KEYS" -eq 1 ]; then
+        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation mismatch in hash_chain with stable keys: see \
 reconciliation-body.json (entries from an older key? reset with docker compose down -v)"
+    else
+        # Earlier entries hashed with other throwaway keys look exactly like a tampered chain: no verdict.
+        record 4 INCONCLUSIVE $((SECONDS - start)) "health ok; hash_chain mismatch under throwaway keys cannot \
+be told apart from tampering: set LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY in .env, or reset with docker compose down -v"
     fi
 fi
 
 # ---- Step 5: report and clean up --------------------------------------------------------
-[ -z "$FAILED_AT" ] && FINISHED_OK=1
+INCONCLUSIVE_AT=""
+[ "${RESULTS[4]:-}" = "INCONCLUSIVE" ] && INCONCLUSIVE_AT=4
+[ -z "$FAILED_AT" ] && [ -z "$INCONCLUSIVE_AT" ] && FINISHED_OK=1
 trap - INT TERM
 cleanup
 
@@ -462,6 +510,10 @@ if [ "$FINISHED_OK" -eq 1 ]; then
         echo "RESULT: PASS"
     fi
     exit 0
+fi
+if [ -z "$FAILED_AT" ]; then
+    echo "RESULT: INCONCLUSIVE at step $INCONCLUSIVE_AT  (log: $LOG_DIR/step-$INCONCLUSIVE_AT.log)"
+    exit 3
 fi
 echo "RESULT: FAIL at step $FAILED_AT  (log: $LOG_DIR/step-$FAILED_AT.log)"
 exit 1

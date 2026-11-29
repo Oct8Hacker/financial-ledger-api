@@ -93,6 +93,31 @@ Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Machine: Windows 11, G
 | L19 Keys from `.env`, no secrets | `.env` with both keys (one quoted). Sample every process command line once a second during the run. Expect the keys to be used and to appear nowhere. | Steps 0–4 PASS: "keys from .env or the environment"; the existing genesis record was reused byte for byte. Both key values: 0 hits in the report, 0 in `target/local-check` logs and bodies, and 0 in 6,247 sampled command lines (150 from this run's JVMs). | Pass |
 | L20 Only one key set | `.env` with only `LEDGER_HMAC_KEY`, then only `LEDGER_ADMIN_KEY`. Expect step 3 to fail before starting the server, with the reason in `step-3.log`. | Both: step 3 FAIL "set both LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY (environment or .env), or neither", step 4 SKIP, exit 1, the same text in `step-3.log`, database stopped as found. The first run found the stale-log gap, fixed before the second. | Pass with fix |
 | L21 Mismatch with own keys | Owner-role insert of one deposit pair with bogus hashes into the local `ledger` database; `.env` keys set. Expect step 4 FAIL with the reset hint. | Step 4 FAIL "reconciliation mismatch with stable keys: see reconciliation-body.json (entries from an older key? reset with docker compose down -v)"; the body showed `hash_chain` `hash_mismatch` at sequence 1. Exit 1. | Pass |
-| L22 Mismatch with throwaway keys | The same database, no keys. Expect PASS with a note that explains it. | Step 4 PASS "health ok; reconciliation mismatch (expected with throwaway keys and earlier entries: set LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY in .env)". Exit 0. | Pass |
+| L22 Mismatch with throwaway keys | The same database, no keys. Expect PASS with a note that explains it. | Step 4 PASS "health ok; reconciliation mismatch (expected with throwaway keys and earlier entries: set LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY in .env)". Exit 0. Superseded: the PR #57 review showed this passes mismatches that have nothing to do with the key; see L22b and L24. | Replaced |
 
-Not covered: a real posting (W3 and the money endpoints are not on `main` yet, so these cases used a direct owner-role insert), macOS and Linux shells, and an unreadable checkpoint folder. The evaluation database and `.local` were removed afterwards.
+
+Not covered: a real posting (W3 and the money endpoints are not on `main` yet, so these cases used a direct owner-role insert), macOS and Linux shells, and an unreadable checkpoint folder (G4 covers a failed listing at function level). The evaluation database and `.local` were removed afterwards.
+
+### Stage 3 update: PR #57 review fixes
+
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Same machine and versions as above, a dedicated Compose project, fresh database per series. Changes under test: both API requests use `curl -q --noproxy '*'` against `127.0.0.1`; a `mismatch` fails when a key-independent check (`currency_totals`, `wallet_balances`, `transaction_balance`) fails, and is `INCONCLUSIVE` (exit 3) when only `hash_chain` fails under throwaway keys; only the script-managed `.local/checkpoints` is initialized, atomically and without replacing an existing anchor; throwaway keys are checked to be canonical 32-byte Base64. Each review case was also run with the script from 56ebfaf ("baseline"). Human review remains pending.
+
+| Case | Setup and expected behavior | Observed | Result |
+|---|---|---|---|
+| L18 again | No keys, new database, no `.local`. Expect PASS and a genesis record with no temporary file left. | Steps 0–4 PASS, exit 0; `.local` held only `checkpoints/0000000000.anchor` (sequence 0, 64 zero hex digits). Repeated after the key-generation fix: PASS, exit 0. | Pass |
+| L23 Proxy and curl config | `.env` keys; `HTTP_PROXY`, `http_proxy`, `ALL_PROXY` and `all_proxy` set to a decoy listener on `127.0.0.1:18999`, `NO_PROXY` empty, and `CURL_HOME` with a `.curlrc` that sets the same proxy and `trace-ascii`. Expect no decoy connection and no trace. | Fixed: steps 0–4 PASS, exit 0, 0 decoy connections, no trace output, keys in no report or log. Baseline: both requests went to the decoy (`GET http://localhost:8080/v1/health` and `/v1/reconciliation`), the trace output included the `X-Admin-Key` header, and step 4 failed with HTTP 000. That baseline report was deleted. | Pass |
+| L22b Hash chain only, throwaway keys | Owner-role insert of one balanced INR deposit pair with bogus hashes (stored balances moved too), no keys. Expect INCONCLUSIVE, not PASS. | Fixed: step 4 INCONCLUSIVE, failed checks `hash_chain`, "RESULT: INCONCLUSIVE at step 4", exit 3. Baseline: step 4 PASS, exit 0. | Pass |
+| L24 Balance mismatch, throwaway keys | Add an unbalanced deposit pair (stored balances not moved), no keys. Expect FAIL naming the check. | Fixed: step 4 FAIL "reconciliation mismatch in wallet_balances", failed checks `hash_chain wallet_balances`, exit 1. The baseline run stopped at step 3 because its generated admin key was rejected as not canonical Base64; see L26. The baseline's step 4 branch passes any mismatch under throwaway keys, as L22b shows. | Pass |
+| L25 Configured checkpoint folder | `LEDGER_CHECKPOINT_DIR` set to an existing empty folder. Expect it passed through and never written. | Step 3 PASS "(configured, not written)"; the folder still had 0 entries afterwards; reconciliation answered 503 for the missing anchor, so step 4 FAIL, exit 1. | Pass |
+| L26 Throwaway key generation | Generate 200 keys; then make `/dev/urandom` fail, then both sources. Expect only canonical 44-character keys, the openssl fallback, then a step 3 failure instead of a bad key. | 200 of 200 valid; openssl fallback gave a valid key; with both sources failing, the function returned nothing, which step 3 reports as "could not generate throwaway keys". | Pass with fix |
+
+Function-level cases for the genesis writer, run against the function extracted from the script:
+
+| Case | Expected | Result |
+|---|---|---|
+| G1 New folder | Created, one anchor, no temporary file left | Pass |
+| G2 Existing anchor | Left byte for byte | Pass |
+| G3 Anchor appears between the listing and the publish | Not replaced; success | Pass |
+| G4 Listing fails | Error; nothing written | Pass |
+| G5 Folder cannot be created | Error | Pass |
+| G6 Temporary file cannot be written | Error; no anchor | Pass |
