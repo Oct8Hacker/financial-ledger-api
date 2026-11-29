@@ -43,6 +43,11 @@ final class PostingTestDatabase {
         return url;
     }
 
+    /** Runs one statement as the owner role on the W3 scratch database, for tests that must break the setup. */
+    static void ownerExecute(String sql) {
+        execute(url(), sql);
+    }
+
     private static void execute(String base, String sql) {
         try (Connection owner = DriverManager.getConnection(base, setting("DB_USERNAME", "ledger"),
                 setting("DB_PASSWORD", "ledger_local_only"));

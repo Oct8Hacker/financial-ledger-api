@@ -21,7 +21,9 @@ public class SqlStateRetryPredicate implements MethodRetryPredicate {
 
     static boolean isRetryable(Throwable throwable) {
         for (Throwable cause = throwable; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLException sql && RETRYABLE.contains(sql.getSQLState())) {
+            // getSQLState() may be null; Set.of(...).contains(null) would throw, so skip it and keep looking.
+            if (cause instanceof SQLException sql && sql.getSQLState() != null
+                    && RETRYABLE.contains(sql.getSQLState())) {
                 return true;
             }
             if (cause.getCause() == cause) {

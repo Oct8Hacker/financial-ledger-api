@@ -49,9 +49,9 @@ class PostingRepository {
                 .stream().findFirst();
     }
 
-    UUID fundingAccount(String currency) {
-        return db.queryForObject("SELECT account_id FROM funding_accounts WHERE currency = ?", UUID.class,
-                currency);
+    Optional<UUID> fundingAccount(String currency) {
+        return db.queryForList("SELECT account_id FROM funding_accounts WHERE currency = ?", UUID.class, currency)
+                .stream().findFirst();
     }
 
     /**
