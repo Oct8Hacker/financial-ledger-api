@@ -148,3 +148,43 @@ Synthetic cases run the script's step 4 block unchanged, with only the HTTP call
 | S9 | `hash_chain` failure with no reason, throwaway keys | FAIL | Pass | Fail (INCONCLUSIVE) |
 
 Fixed: 14 of 14. Baseline: 3 of 14.
+
+## simulate-transfer (Stage 3, SK-1.1–SK-1.6, TQ-7)
+
+Evaluator: coDEmaVEriCK06 with Codex. Run on 2026-11-29 on Linux with JDK 21 and Python 3.14.4. API baseline `f7f4f6d` includes W7 PR #53. The API listened on loopback and used a fresh PostgreSQL 18.7 container on a separate loopback port, a fresh genesis checkpoint and throwaway keys. The original run used an external cleanup trap and checked the server log for key values. The final runner repeated all six scenarios with the same outcomes and managed its own cleanup. Human review is pending.
+
+| Case | Expected | Observed | Result |
+|---|---|---|---|
+| ST1 Setup (SK-1.1) | Healthy API and two new same-currency wallets with zero balances. | Health HTTP 200 with database ok. Two new INR wallets read 0 and 0. | Pass |
+| ST2 Funding (SK-1.1–SK-1.2) | Fund through the deposit API and record balances 1,000 and 100. | Both deposits returned 201. Wallet reads and one deposit credit per wallet confirmed starting balances 1,000 and 100. | Pass |
+| ST3 Transfer (SK-1.3) | Transfer 300. Expect 201, balances 700 and 400 and one transfer posting. | HTTP 201. The sender history had one 300 debit and the recipient history one 300 credit for the same transfer ID. Balances 700 and 400. | Pass |
+| ST4 Same-key replay (SK-1.3, FR-2) | Match status, exact response body bytes and Location. The transfer posts once. | Both responses were HTTP 201 with all 311 bytes equal and identical Location. Both histories still had exactly the original deposit and transfer entries. Balances stayed 700 and 400. | Pass |
+| ST5 Concurrent debits (SK-1.4, FR-3) | Two concurrent 500-unit requests with distinct keys and references produce one success and one insufficient-funds rejection. | HTTP 201 and HTTP 422 with problem type `/problems/insufficient-funds`. Exactly one new transfer debit and credit. Final balances 200 and 900. | Pass |
+| ST6 Reconciliation (SK-1.5, FR-5) | HTTP 200 with `ok` and all four checks passing. | Currency totals, wallet balances, transaction balance and hash chain all passed with zero failures. | Pass |
+| ST7 Reporting (SK-1.6) | Report every step without printing the admin key. | Six PASS lines, overall exit 0. A literal-value check found neither generated key in the final runner output. The runner discards server output. | Pass |
+
+**Cleanup verification.** A harness invoked the final runner with the packaged jar twice. The first invocation passed. The second substituted an invalid admin key on the client side. The first five steps passed, reconciliation returned HTTP 401 and the runner exited 1. After each invocation the JVM had exited, the API port no longer accepted connections, and the container, anonymous database volume and checkpoint directory were gone. Neither generated key appeared in either report.
+
+Commands from the worktree root:
+
+```sh
+./mvnw -B -DskipTests package
+python3 skills/simulate-transfer/scripts/simulate-transfer.py --jar target/financial-ledger-api-0.0.1-SNAPSHOT.jar
+python3 scripts/validate_skills.py
+python3 scripts/validate_brain.py
+python3 -m pytest -q tests
+git diff --check
+```
+
+The skill validator checked five skills with zero errors. The brain validator checked 30 notes with zero errors and warnings. All 11 Python validator tests passed.
+
+The posting assertions use `GET /v1/wallets/{walletId}` and `GET /v1/wallets/{walletId}/transactions`. The replay check compares the Location header without following it. The transfer read and 405 cases in the separate system test plan are outside this skill evaluation.
+
+### PR #62 portability review
+
+| Environment | Revision and scope | Result |
+|---|---|---|
+| Windows 11, Docker Desktop, Python 3.14.7, JDK 25 | Oct8Hacker tested `89b225b` and a scratch copy with the four Windows fixes. | The PR head had startup, checkpoint and teardown failures. The scratch copy passed all six steps and exited 0. The reviewer verified that the container, temporary directory and JVM were gone. [Review](https://github.com/Oct8Hacker/financial-ledger-api/pull/62) |
+| Linux, PostgreSQL 18.7 | Local follow-up patch, with the same packaged API. | All six steps passed, including identical 311-byte replay and unchanged histories. Forced HTTP 401 at reconciliation exited 1. Both runs removed the API listener, JVM, container, database volume and checkpoint directory. Neither generated key appeared in either report. |
+
+The Linux follow-up also verified the Windows Docker and process-tree command arguments with mocks, and confirmed that a Docker removal failure preserves the original Docker startup error. A live Windows run of this exact patch is pending.
