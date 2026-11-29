@@ -24,7 +24,7 @@ You need JDK 21 or newer and Docker. Maven is not needed: the Maven wrapper down
    ./mvnw verify
    ```
 
-3. Set `LEDGER_HMAC_KEY` from your protected key store, then start the API on port 8080. For a new ledger, generate 32 random bytes once and store them as standard padded Base64. Reuse that key on every restart. See [checkpoint operations](docs/checkpoints.md).
+3. Set `LEDGER_HMAC_KEY` and a separate `LEDGER_ADMIN_KEY` from your protected key store, then start the API on port 8080. For a new ledger, generate 32 random bytes once and store them as standard padded Base64. Reuse that key on every restart. See [checkpoint operations](docs/checkpoints.md) and the [admin reconciliation endpoint](docs/reconciliation.md).
 
    ```
    ./mvnw spring-boot:run
