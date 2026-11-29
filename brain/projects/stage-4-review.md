@@ -23,11 +23,11 @@ This draft records the rehearsal evidence and the remaining work for the final t
 ## What did not work
 
 - Taneesh-Bhojawala’s two NFR-1 workloads each completed 1,000 transfers with ten clients and passed reconciliation. The measured p95 values were 323.917 ms and 331.476 ms against the under-200 ms target. The `v0.3` tag records the miss as a known gap. [Load evidence](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads) · [v0.3 tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3)
-- The release follow-up names Taneesh-Bhojawala as the Stage 4 investigation owner. The latency breakdown is pending. [Release follow-up](https://github.com/Oct8Hacker/financial-ledger-api/pull/65) ADR-004 serializes part of posting under the chain-head lock. Measuring wait time and time under that lock would test whether it contributes to the missed target. The published run measured client-visible latency. [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md) · [Load evidence](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
+- Taneesh-Bhojawala’s separate diagnostic run came in at 177 ms p95. Transfers were waiting for the chain-head lock in all 27 samples with active database work, with up to eight waiting at once. This identifies a likely source of queueing. The time it added to the two earlier load runs remains unmeasured. [Diagnostic evidence](../../docs/testing/load-test-evidence.md#nfr-1-diagnostic-follow-up)
 
 ## What we will change after Stage 4
 
-- Record Taneesh-Bhojawala’s NFR-1 analysis and the team’s action once the latency breakdown is available. Keep the SRS target and original measurements visible in the release record.
+- Taneesh-Bhojawala owns the Stage 4 investigation. Compare chain-head lock wait and hold times with client p95 across repeated ten-client runs before deciding on a fix or a change to the SRS target. [Release follow-up](https://github.com/Oct8Hacker/financial-ledger-api/pull/65) · [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
 - Keep the [traceability matrix](../../docs/traceability-matrix.md), walkthrough, and test-run links aligned when the code or acceptance criteria change.
 
 ## Skill evaluation results (TQ-7)

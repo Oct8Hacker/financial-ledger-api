@@ -45,6 +45,14 @@ python scripts/verify_stage3.py target/financial-ledger-api-0.0.1-SNAPSHOT.jar -
 
 The runner returns exit code 1 when a measured target fails. Both workloads are reported before that exit when their correctness checks complete.
 
+## NFR-1 diagnostic follow-up
+
+Taneesh-Bhojawala reported a separate diagnostic run with **177 ms p95**, below the 200 ms target for that run. Every one of the **27 samples with active database work** showed at least one transfer waiting for the shared chain-head lock. As many as **eight transfers** were waiting at once.
+
+[ADR-004](../adr/ADR-004-tamper-evidence.md) records that postings on different wallets still share the chain head and hold its lock through commit. The samples show that this lock is a likely contributor to queueing. The share of the 323.917 ms and 331.476 ms p95 attributable to lock waits in the earlier runs remains unmeasured.
+
+The [annotated `v0.3` tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3) records NFR-1 as a known gap. Keep the under-200 ms p95 target and both measured misses in the release record. Taneesh-Bhojawala owns the Stage 4 investigation. The next measurement is how much time transfers spend waiting for and holding the lock during repeated ten-client runs.
+
 ## TBD-12 idempotency lease
 
 Direct claim-to-completion and ownership takeover measurements remain planned. The table reports client-visible HTTP latency. The configured 30-second lease starts at claim time, so its validation needs timing evidence for claim ownership and posting completion under load.

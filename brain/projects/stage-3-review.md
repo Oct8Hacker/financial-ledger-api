@@ -52,13 +52,13 @@ This draft follows the Stage 3 criteria in [[sdlc-workflow-requirements]] and re
 - [x] Record the NFR-1 miss and the two passing NFR-2 workloads. [Transfer load results](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
 - [x] Record the `simulate-transfer` evaluation. [Skill results](../../docs/testing/skill-evaluations.md#simulate-transfer-stage-3-sk-11sk-16-tq-7)
 - [x] Record DEF-03 and DEF-04 and link the Stage 3 verification evidence. [PR #63](https://github.com/Oct8Hacker/financial-ledger-api/pull/63) · [Defect log](../../docs/testing/defect-log.md) · [Traceability matrix](../../docs/traceability-matrix.md)
-- [x] Record the release disposition. The annotated `v0.3` tag lists NFR-1 as a known gap. [v0.3 tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3)
+- [x] Record the release disposition. The annotated `v0.3` tag records NFR-1 as a known gap. The SRS target stays under 200 ms p95. [v0.3 tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3) · [Taneesh-Bhojawala’s diagnostic findings](../../docs/testing/load-test-evidence.md#nfr-1-diagnostic-follow-up)
 - [x] Review and merge the Stage 3 record. Oct8Hacker approved and merged #61. The `v0.3` tag points to that merge commit, `6c91908`. [Stage 3 PR](https://github.com/Oct8Hacker/financial-ledger-api/pull/61)
 - [x] Assign a Stage 4 owner to investigate transfer latency against the existing NFR-1 target. Owner: Taneesh-Bhojawala.
 
 ## Follow-ups
 
-- NFR-1: Taneesh-Bhojawala investigates where the p95 transfer latency goes in Stage 4, starting with the single chain-head lock (ADR-004), then either fixes it or records a reasoned change to the target. [NFR-1 measurements](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
+- NFR-1: Taneesh-Bhojawala will measure time waiting for and holding the chain-head lock in repeated ten-client runs before the team decides on a fix or a change to the target. The 177 ms diagnostic run found queueing at the lock. Its contribution to the two earlier misses remains unmeasured. [Diagnostic findings](../../docs/testing/load-test-evidence.md#nfr-1-diagnostic-follow-up)
 - TBD-12 still needs direct claim-to-completion timings and takeover measurements. The load results measured client-visible HTTP latency. [Lease evidence](../../docs/testing/load-test-evidence.md#tbd-12-idempotency-lease)
 
 ## Links
