@@ -62,6 +62,21 @@ class PostingOpenApiIntegrationTest {
         assertThat(schemas.at("/ReversalResponse/description").asText()).contains("Provisional");
         assertThat(schemas.at("/ProblemResponse/required")).anyMatch(field -> field.asText().equals("code"));
         assertThat(schemas.at("/TransferResponse/properties/reversal_id").isMissingNode()).isTrue();
+
+        JsonNode byId = paths.path("/v1/transfers/{transferId}").path("get");
+        JsonNode byReference = paths.path("/v1/transfers").path("get");
+        for (JsonNode read : new JsonNode[]{byId, byReference}) {
+            assertThat(read.at("/responses/200/content/application~1json/schema/$ref").asText())
+                    .isEqualTo("#/components/schemas/TransferDetails");
+            assertProblemResponses(read, "400", "404");
+        }
+        assertThat(byReference.path("parameters")).anySatisfy(parameter -> {
+            assertThat(parameter.path("name").asText()).isEqualTo("reference_id");
+            assertThat(parameter.path("in").asText()).isEqualTo("query");
+            assertThat(parameter.path("required").asBoolean()).isTrue();
+        });
+        assertThat(schemas.at("/TransferDetails/properties/reversal_id/format").asText()).isEqualTo("uuid");
+        assertThat(schemas.at("/TransferDetails/required")).noneMatch(field -> field.asText().equals("reversal_id"));
     }
 
     private static void assertKeyedOperation(JsonNode operation, String name) {
