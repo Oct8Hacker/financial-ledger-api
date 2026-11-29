@@ -7,7 +7,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.oct8hacker.ledger.idempotency.IdempotencyKey;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -31,10 +37,17 @@ class TransferHttpIntegrationTest {
     private JdbcTemplate db;
     @Autowired
     private MockMvc mvc;
+    @Autowired
+    private PostingHooks hooks;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         PostingTestDatabase.register(registry);
+    }
+
+    @AfterEach
+    void resetHooks() {
+        hooks.reset();
     }
 
     @Test
@@ -44,9 +57,7 @@ class TransferHttpIntegrationTest {
         UUID destination = fixtures.newWallet("INR");
         String referenceId = PostingFixtures.reference();
         UUID key = UUID.randomUUID();
-        String payload = """
-                {"source_wallet_id":"%s","destination_wallet_id":"%s","amount":125,"reference_id":"%s"}
-                """.formatted(source, destination, referenceId);
+        String payload = payload(source, destination, 125, referenceId);
         long head = fixtures.headSequence();
 
         var response = mvc.perform(transfer(key, payload))
@@ -65,24 +76,171 @@ class TransferHttpIntegrationTest {
         assertThat(response.getHeader(HttpHeaders.LOCATION)).isEqualTo(location);
         byte[] original = response.getContentAsByteArray();
 
-        mvc.perform(transfer(key, payload))
-                .andExpect(status().isCreated())
-                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(header().string(HttpHeaders.LOCATION, location))
-                .andExpect(content().bytes(original));
+        assertCreatedReplay(key, payload, response);
         mvc.perform(transfer(UUID.randomUUID(), payload))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                 .andExpect(content().bytes(original));
 
-        assertThat(fixtures.transactionsWithReference(referenceId)).isEqualTo(1);
-        assertThat(db.queryForList("""
-                SELECT direction FROM ledger_entries WHERE transaction_id = ? AND amount = 125 ORDER BY chain_seq
-                """, String.class, transferId)).containsExactly("D", "C");
+        assertOneTransfer(referenceId, transferId);
         assertThat(fixtures.headSequence()).isEqualTo(head + 2);
         assertThat(fixtures.balance(source)).isEqualTo(375L);
         assertThat(fixtures.balance(destination)).isEqualTo(125L);
+    }
+
+    @Test
+    void concurrentSameKeyRequestReturns409WithoutChangingTheClaim() throws Exception {
+        var fixtures = new PostingFixtures(posting, db);
+        UUID source = fixtures.fundedWallet("INR", 500);
+        UUID destination = fixtures.newWallet("INR");
+        String reference = PostingFixtures.reference();
+        UUID key = UUID.randomUUID();
+        String payload = payload(source, destination, 125, reference);
+        long head = fixtures.headSequence();
+        var holdingHead = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        hooks.setAfterHeadLock(() -> {
+            holdingHead.countDown();
+            try {
+                assertThat(release.await(10, TimeUnit.SECONDS)).as("release the first posting").isTrue();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted while holding the first posting", ex);
+            }
+        });
+
+        MockHttpServletResponse original;
+        try (var requests = Executors.newFixedThreadPool(2)) {
+            var first = requests.submit(() -> mvc.perform(transfer(key, payload))
+                    .andExpect(status().isCreated())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andReturn().getResponse());
+            try {
+                assertThat(holdingHead.await(3, TimeUnit.SECONDS)).as("first posting holds the chain head").isTrue();
+                String before = claimSnapshot(key);
+                assertThat(before).contains("\"status\": \"in_progress\"");
+                var duplicate = requests.submit(() -> mvc.perform(transfer(key, payload))
+                        .andExpect(status().isConflict())
+                        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andExpect(jsonPath("$.type").value("/problems/idempotency-request-in-progress"))
+                        .andReturn());
+                duplicate.get(3, TimeUnit.SECONDS);
+                assertThat(claimSnapshot(key)).isEqualTo(before);
+            } finally {
+                release.countDown();
+            }
+            original = first.get(5, TimeUnit.SECONDS);
+        }
+
+        UUID id = transferId(reference);
+        assertThat(original.getHeader(HttpHeaders.LOCATION)).isEqualTo("/v1/transfers/" + id);
+        assertCreatedReplay(key, payload, original);
+        assertOneTransfer(reference, id);
+        assertThat(fixtures.headSequence()).isEqualTo(head + 2);
+    }
+
+    @Test
+    void changedAmountForCompletedKeyReturns422AndPreservesTheOriginalReplay() throws Exception {
+        var fixtures = new PostingFixtures(posting, db);
+        UUID source = fixtures.fundedWallet("INR", 500);
+        UUID destination = fixtures.newWallet("INR");
+        String reference = PostingFixtures.reference();
+        UUID key = UUID.randomUUID();
+        String payload = payload(source, destination, 125, reference);
+        var original = mvc.perform(transfer(key, payload))
+                .andExpect(status().isCreated())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse();
+        UUID id = transferId(reference);
+        assertThat(original.getHeader(HttpHeaders.LOCATION)).isEqualTo("/v1/transfers/" + id);
+        String claim = claimSnapshot(key);
+        String head = chainHeadSnapshot();
+        long sourceBalance = fixtures.balance(source);
+        long destinationBalance = fixtures.balance(destination);
+
+        mvc.perform(transfer(key, payload(source, destination, 126, reference)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("/problems/idempotency-key-reused"));
+        assertThat(claimSnapshot(key)).isEqualTo(claim);
+        assertCreatedReplay(key, payload, original);
+
+        assertOneTransfer(reference, id);
+        assertThat(claimSnapshot(key)).isEqualTo(claim);
+        assertThat(chainHeadSnapshot()).isEqualTo(head);
+        assertThat(fixtures.balance(source)).isEqualTo(sourceBalance);
+        assertThat(fixtures.balance(destination)).isEqualTo(destinationBalance);
+    }
+
+    @Test
+    void insufficientFundsReplaysExact422EvenAfterFunding() throws Exception {
+        var fixtures = new PostingFixtures(posting, db);
+        UUID source = fixtures.newWallet("INR");
+        UUID destination = fixtures.newWallet("INR");
+        String reference = PostingFixtures.reference();
+        UUID key = UUID.randomUUID();
+        String payload = payload(source, destination, 125, reference);
+        var original = mvc.perform(transfer(key, payload))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
+                .andExpect(jsonPath("$.type").value("/problems/insufficient-funds"))
+                .andReturn().getResponse();
+
+        var funding = fixtures.deposit(PostingFixtures.newKey(), source, 125, PostingFixtures.reference());
+        assertThat(PostingFixtures.status(funding)).isEqualTo(201);
+        long sourceBalance = fixtures.balance(source);
+        long destinationBalance = fixtures.balance(destination);
+        String head = chainHeadSnapshot();
+        assertThat(sourceBalance).isEqualTo(125L);
+
+        mvc.perform(transfer(key, payload))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().contentType(original.getContentType()))
+                .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
+                .andExpect(content().bytes(original.getContentAsByteArray()));
+
+        assertThat(fixtures.transactionsWithReference(reference)).isZero();
+        assertThat(fixtures.balance(source)).isEqualTo(sourceBalance);
+        assertThat(fixtures.balance(destination)).isEqualTo(destinationBalance);
+        assertThat(chainHeadSnapshot()).isEqualTo(head);
+    }
+
+    private String claimSnapshot(UUID key) {
+        return db.queryForObject("SELECT to_jsonb(k)::text FROM idempotency_keys k WHERE key_hash = ?",
+                String.class, IdempotencyKey.parse(key.toString()).hash());
+    }
+
+    private String chainHeadSnapshot() {
+        return db.queryForObject("SELECT to_jsonb(h)::text FROM chain_head h WHERE id = 1", String.class);
+    }
+
+    private UUID transferId(String reference) {
+        return db.queryForObject("SELECT id FROM transactions WHERE reference_id = ? AND type = 'transfer'",
+                UUID.class, reference);
+    }
+
+    private void assertOneTransfer(String reference, UUID id) {
+        assertThat(db.queryForObject("SELECT count(*) FROM transactions WHERE reference_id = ?",
+                Integer.class, reference)).isEqualTo(1);
+        assertThat(db.queryForList("""
+                SELECT direction FROM ledger_entries WHERE transaction_id = ? AND amount = 125 ORDER BY chain_seq
+                """, String.class, id)).containsExactly("D", "C");
+    }
+
+    private void assertCreatedReplay(UUID key, String payload, MockHttpServletResponse original) throws Exception {
+        mvc.perform(transfer(key, payload))
+                .andExpect(status().isCreated())
+                .andExpect(content().contentType(original.getContentType()))
+                .andExpect(header().string(HttpHeaders.LOCATION, original.getHeader(HttpHeaders.LOCATION)))
+                .andExpect(content().bytes(original.getContentAsByteArray()));
+    }
+
+    private static String payload(UUID source, UUID destination, int amount, String reference) {
+        return """
+                {"source_wallet_id":"%s","destination_wallet_id":"%s","amount":%d,"reference_id":"%s"}
+                """.formatted(source, destination, amount, reference);
     }
 
     private static MockHttpServletRequestBuilder transfer(UUID key, String payload) {
