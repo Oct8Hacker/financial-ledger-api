@@ -3,7 +3,7 @@ title: Tamper Evidence with Hash Chains
 type: research
 author: Oct8Hacker
 created: 2026-11-04
-updated: 2026-11-26
+updated: 2026-11-30
 tags: [tamper-evidence, hash-chain, hmac, audit-log, ledger, security]
 requirements: [FR-3, FR-4, FR-5, TQ-1]
 sources:
@@ -114,3 +114,4 @@ status: draft
 
 - Cited by [Stage 2 design](../../docs/design.md)
 - Cited by [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
+- Walkthrough: [FR-5 reconciliation and hash-chain trace](../../docs/fr-5-walkthrough.md).

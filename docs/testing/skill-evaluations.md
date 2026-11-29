@@ -199,3 +199,14 @@ The posting assertions use `GET /v1/wallets/{walletId}` and `GET /v1/wallets/{wa
 | Linux, PostgreSQL 18.7 | Local follow-up patch, with the same packaged API. | All six steps passed, including identical 311-byte replay and unchanged histories. Forced HTTP 401 at reconciliation exited 1. Both runs removed the API listener, JVM, container, database volume and checkpoint directory. Neither generated key appeared in either report. |
 
 The Linux follow-up also verified the Windows Docker and process-tree command arguments with mocks, and confirmed that a Docker removal failure preserves the original Docker startup error. A live Windows run of this exact patch is pending.
+
+## Stage 4 rehearsal (2026-11-30)
+
+OmAghera with Codex rehearsed the workflows on the tagged `v0.3` application revision `6c91908` using Windows 11 build 26300, Git Bash, Python 3.12.5, JDK 25.0.1, Docker 29.7.2, and disposable PostgreSQL 18.7. These results record the rehearsal ahead of the team's live presentation.
+
+| Workflow | Command or case | Observed result |
+|---|---|---|
+| `local-check` | `bash skills/local-check/scripts/local-check.sh --port 18092` | All five steps passed. The build and 265 Java tests passed, the API started, and health and reconciliation both reported OK. |
+| `simulate-transfer` | `python skills/simulate-transfer/scripts/simulate-transfer.py --jar target/financial-ledger-api-0.0.1-SNAPSHOT.jar` | Six steps passed and the runner exited 0. The retry matched all 311 response bytes and the Location, with unchanged balances and histories. The concurrent debits returned one 201 and one 422. Final balances were 200 and 900 minor units, and all four reconciliation checks passed. |
+| Packaged API | `python scripts/verify_stage3.py target/financial-ledger-api-0.0.1-SNAPSHOT.jar --suite e2e` | All five scenarios passed. E2E-05 checked healthy and discrepant scans, unavailable checkpoint storage, authorization, and unchanged ledger rows. |
+| Brain query | [FR-5 example](../fr-5-walkthrough.md#brain-query) | The answer cites the hash-chain note and follows its reasoning to ADR-004, W5/W6, and the reconciliation tests. |
