@@ -44,9 +44,8 @@ Business rejections and reference replays for deposits and transfers commit too,
 ```java
 // W4: outside the posting transaction
 interface IdempotencyService {
-    // Takes over an expired lease internally (same fingerprint only) and
-    // re-claims if the row vanished, at most 3 attempts, then Unavailable.
-    ClaimResult claim(IdempotencyKey key, RequestFingerprint fp);   // method + path are inside fp (ADR-003 §2)
+    // W3 creates one budget and passes it to the initial claim and every recovery call (§6).
+    ClaimResult claim(IdempotencyKey key, RequestFingerprint fp, ClaimBudget budget);   // method + path are inside fp (ADR-003 §2)
 
     // Guarded by owner_token. Called once, after the outer @Retryable gives up,
     // and only after a known rollback. 0 rows or a DB error: log and continue;
@@ -108,7 +107,7 @@ sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejecti
 |---|---|---|---|
 | Deadlock `40P01`, serialization `40001` | Yes, chosen by SQLState (see rule below): whole transaction, 3 attempts in total, same `Claim` | 503 if exhausted | Released once (known rollback) |
 | Lock timeout `55P03`, statement timeout `57014` | **No** (not `40P01`/`40001`, see rule below) | 503 | Released |
-| `ClaimLostException` (0-row guarded update) | **No** (not a `PessimisticLockingFailureException`) | Re-read key: 409, replay, or re-claim if the row is gone (max 3, then 503) | Not ours any more |
+| `ClaimLostException` (0-row guarded update) | **No** | After rollback, W3 calls `claim()` again and applies the normal claim outcomes, including replay, 409, 422, and 503 on budget exhaustion, using the same request budget (§6) | Ownership lost. Skip release. |
 | `23505` on `reference_id` | No: a bug while the single chain head holds | 500, logged | Released |
 | Connection lost **during COMMIT** (outcome unknown) | No | 503 (agreed, PR #44; to be added to ADR-003) | **Kept**: a retry replays or takes over after the lease |
 
@@ -125,7 +124,8 @@ sealed interface PostingOutcome permits Posted, ReferenceReplay, BusinessRejecti
 1. **Response bytes inside the transaction:** **Agreed (Oct8Hacker, PR #44).** A replay must be byte-identical, so the 201/200/4xx body is rendered **before** `complete()`, inside the posting transaction: W3 builds a `PostingOutcome`, W7's `ResponseRenderer` turns it into a `StoredResponse` there, and `post()` returns that same `StoredResponse`, which the HTTP layer writes unchanged after COMMIT (§2, response boundary). Boundary clarified by OmAghera.
 2. **Where the `reference_id` query lives:** **Decided (Oct8Hacker, PR #44).** In W4, as `ReferenceIndex` (§3); W3 calls it.
 3. **Who advances the head:** **Decided (OmAghera, PR #44).** `lockHead()`, `append(entries)` and `advanceHead(last)` stay separate; W3 calls all three inside its posting transaction. `append` uses the locked head as the debit's predecessor and the debit hash as the credit's predecessor. W3 passes the final chained entry (the credit) to `advanceHead`, which writes its sequence and hash to the head.
-4. **Retry wrapper ownership:** **Decided (Oct8Hacker, PR #44).** W3 owns the outer `@Retryable` bean with the SQLState predicate (§4); W4 and W5 code never catches or swallows database exceptions.
+4. **Retry wrapper ownership:** **Decided (Oct8Hacker, PR #44).** W3 owns the outer `@Retryable` bean with the SQLState predicate (§4). Database errors from work inside the posting transaction propagate to W3. After a known rollback and once posting retries are finished, W3 calls release once. Release runs in a separate transaction, logs a zero-row result or a failure without key material, and returns. It handles failures outside its transaction so that transaction can roll back and the original posting error remains available to the caller.
 5. **Test seams** for ADR-003's deterministic tests: **Decided (Oct8Hacker, PR #44).** Three hooks: after the claim and before posting (lease expiry); inside the posting transaction after the head lock (409 test); after the balance update (TQ-2).
 6. **Cleanup job** (expired keys, hourly): **Agreed (Oct8Hacker, PR #44).** It belongs to W4 and never touches ledger tables (LD-9).
 7. **503 on unknown COMMIT outcome:** **Agreed (Oct8Hacker, PR #44).** Respond 503 and keep the claim; to be added to ADR-003.
+8. **W4 claim budgets (FR-2.8, FR-2.9).** W3 creates one `ClaimBudget` per request and reuses it after each `ClaimLostException`. W4 allows up to three inserts (including the initial insert) and three guarded takeover updates across all calls. After a zero-row write or when the insert budget is already exhausted, read the row and apply the normal rules. A completed row yields replay or 422. A live lease or an in-progress row with a different fingerprint yields 409. Only return `Unavailable` (503) when the row is missing and the insert budget is exhausted, or when a matching expired row requires a takeover and the takeover budget is exhausted. A lease equal to the transaction’s SQL `now()` is live.
