@@ -158,7 +158,8 @@ def get(url, headers=None):
 def clean_java_env():
     options = {"JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "DB_APP_USERNAME"}
     return {key: value for key, value in os.environ.items()
-            if not key.upper().startswith("SPRING_") and key.upper() not in options}
+            if not key.upper().replace(".", "_").replace("-", "_").startswith("SPRING_")
+            and key.upper() not in options}
 
 
 def java_runtime(launcher):
@@ -174,13 +175,13 @@ def java_runtime(launcher):
 
 
 @contextmanager
-def api(java, jar, directory, db_port, db_password, environment):
+def api(java, jar, directory, db_port, db_password, environment, *, app_password=None):
     env = clean_java_env()
     env.update(environment)
     env.update(
         DB_URL=f"jdbc:postgresql://127.0.0.1:{db_port}/{DATABASE}",
         DB_USERNAME="ledger", DB_PASSWORD=db_password, DB_APP_USERNAME="ledger_app",
-        DB_APP_PASSWORD=secrets.token_hex(32), SERVER_ADDRESS="127.0.0.1", SERVER_PORT="0",
+        DB_APP_PASSWORD=app_password or secrets.token_hex(32), SERVER_ADDRESS="127.0.0.1", SERVER_PORT="0",
         LEDGER_CHECKPOINT_DIR=str(directory / "checkpoints"),
     )
     log = directory / "api.log"
