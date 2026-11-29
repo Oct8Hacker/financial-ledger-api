@@ -3,7 +3,7 @@ title: Brain Index
 type: meta
 author: Oct8Hacker
 created: 2026-10-29
-updated: 2026-11-27
+updated: 2026-11-29
 tags: [index]
 requirements: []
 sources: []
@@ -73,10 +73,12 @@ _None yet._
 - [[requirements-traceability-matrix]]: linking requirements to design, code and tests (SE-5)
 
 ## Stage reviews
+- [[stage-3-review]]: testing and CI evidence, defects, and the remaining v0.3 checklist
 - [[stage-2-review]]: design decisions, evaluation evidence and submission follow-ups
 - [[stage-1-review]]: retrospective with SRS integration resolved by PR #35 and remaining team review items.
 
 ## AI sessions
+- [[ai-session-2026-11-29-stage-3-evaluations]]: Stage 3 query, ingestion and refinement evidence
 - [[ai-session-2026-11-27-stage-2-review]]: Stage 2 review and brain workflow rerun
 - [[ai-session-2026-11-25-p4-design]]: P4 ADR and design drafting, corrections and evaluation evidence.
 

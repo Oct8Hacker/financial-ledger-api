@@ -40,6 +40,17 @@ OmAghera with Codex repeated the three workflows against the Stage 2 closeout ma
 | B2, ingest | Check the vault for an existing session, then create a dated draft in the inbox using the AI-session template and log the run. | Created the [closeout session](../../brain/projects/ai-session-2026-11-27-stage-2-review.md) with author, source and related notes. B3 subsequently moved it. |
 | B3, refine | File the stack research and stage records under PARA, preserve note names, repair incoming links, update the index and log. | Moved three notes, indexed them and updated all six incoming ADR-001 links. The Spring Boot note content was preserved. |
 
+## Stage 3 brain-workflow rerun (2026-11-29)
+
+OmAghera with Codex repeated the workflows on the Stage 3 closeout branch. Each result applies to the case described below. Human review is pending in [PR #61](https://github.com/Oct8Hacker/financial-ledger-api/pull/61).
+
+| Case | Expected | Observed | Result |
+|---|---|---|---|
+| B1, query Mode B | Draft a stage review that cites the workflow note, links back from that note, and records the run. | The [draft review](../../brain/projects/stage-3-review.md) points to the workflow criteria and links its PR, CI, and benchmark evidence. The [workflow note](../../brain/resources/sdlc-workflow-requirements.md#links) links back, and the [brain log](../../brain/log.md) records the draft. | Pass |
+| B1a, query Mode A | Answer how to find a transfer after key expiry and how a reversal is represented. Cite the vault notes used. | The [recorded answer](../../brain/projects/ai-session-2026-11-29-stage-3-evaluations.md#query-evaluation) explains permanent reference lookup and the separate reversal posting using the idempotency and immutable-ledger notes. | Pass |
+| B2, ingest | Check for duplicates, use the session template, file a dated draft in inbox, and log the run. | The [session note](../../brain/projects/ai-session-2026-11-29-stage-3-evaluations.md) passed brain validation while in inbox with its author, source, dates, and wikilinks. | Pass |
+| B3, refine | Move the stage-bound session to projects, preserve the name and contents, update the index, and log the move. | The filename and SHA-256 digest matched after the move. The [index](../../brain/index.md#ai-sessions) and log link to the session, and brain validation passed again. | Pass |
+
 ## local-check (Stage 2, SK-2)
 
 Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-26/27 (rerun after OmAghera's reviews of PR #39; L1-L12 from 2026-11-26, L13 added on 2026-11-27 after the JVM-options fix, with L4, L5, L5b and L11 rechecked on that version). Machine: Windows 11, Git Bash, JDK 25 (building for Java 21), Docker Desktop 29.7.2, PostgreSQL 18.7 container. Script: `skills/local-check/scripts/local-check.sh` on branch `feat/local-check`. Human review remains pending.
