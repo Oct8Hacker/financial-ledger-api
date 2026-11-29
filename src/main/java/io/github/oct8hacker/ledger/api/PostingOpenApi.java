@@ -51,6 +51,17 @@ final class PostingOpenApi {
             @Schema(minimum = "1", description = "Amount in minor units.") long amount,
             UUID source_wallet_id, UUID destination_wallet_id) {}
 
+    @Schema(description = "A transfer read back. reversal_id appears only once the transfer is reversed.",
+            requiredProperties = {"id", "type", "reference_id", "created_at", "currency", "amount",
+                "source_wallet_id", "destination_wallet_id"})
+    record TransferDetails(UUID id, @Schema(allowableValues = "transfer") String type,
+            @Schema(minLength = 1, maxLength = 64, pattern = "[A-Za-z0-9_-]+") String reference_id,
+            @Schema(format = "date-time", description = UTC_MICROS, example = "2026-11-29T04:23:05.123000Z")
+            String created_at, @Schema(allowableValues = {"INR", "USD"}) String currency,
+            @Schema(minimum = "1", description = "Amount in minor units.") long amount,
+            UUID source_wallet_id, UUID destination_wallet_id,
+            @Schema(description = "The reversal transaction's ID (FR-4.7).") UUID reversal_id) {}
+
     @Schema(description = "Provisional reversal success response.",
             requiredProperties = {"id", "type", "original_transfer_id", "created_at", "currency", "amount"})
     record ReversalResponse(UUID id, @Schema(allowableValues = "reversal") String type, UUID original_transfer_id,
