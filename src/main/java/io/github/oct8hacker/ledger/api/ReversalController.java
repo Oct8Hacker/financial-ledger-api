@@ -5,6 +5,15 @@ import io.github.oct8hacker.ledger.posting.AttemptTracker;
 import io.github.oct8hacker.ledger.posting.PostingService;
 import io.github.oct8hacker.ledger.posting.ReversalCommand;
 import io.github.oct8hacker.ledger.security.AdminKey;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -18,6 +27,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+@SecurityScheme(name = PostingOpenApi.ADMIN_SCHEME, type = SecuritySchemeType.APIKEY,
+        in = SecuritySchemeIn.HEADER, paramName = AdminKey.HEADER)
 @RestController
 public class ReversalController {
     private final AdminKey adminKey;
@@ -28,6 +39,35 @@ public class ReversalController {
         this.posting = posting;
     }
 
+    @Operation(summary = "Reverse a transfer in full",
+            description = "Admin only. Creates a linked reversal without an idempotency claim.",
+            security = @SecurityRequirement(name = PostingOpenApi.ADMIN_SCHEME), responses = {
+                @ApiResponse(responseCode = "201",
+                        description = "Reversal created. Provisional response schema. No Location header.",
+                        content = @Content(mediaType = PostingOpenApi.JSON,
+                                schema = @Schema(implementation = PostingOpenApi.ReversalResponse.class))),
+                @ApiResponse(responseCode = "400", description = "Malformed transfer ID.",
+                        content = @Content(mediaType = PostingOpenApi.PROBLEM_JSON,
+                                schema = @Schema(implementation = PostingOpenApi.ProblemResponse.class))),
+                @ApiResponse(responseCode = "401", description = "Missing or invalid admin key.",
+                        headers = @Header(name = "WWW-Authenticate", description = "Admin key challenge."),
+                        content = @Content(mediaType = PostingOpenApi.PROBLEM_JSON,
+                                schema = @Schema(implementation = PostingOpenApi.ProblemResponse.class))),
+                @ApiResponse(responseCode = "404", description = "Original transaction not found.",
+                        content = @Content(mediaType = PostingOpenApi.PROBLEM_JSON,
+                                schema = @Schema(implementation = PostingOpenApi.ProblemResponse.class))),
+                @ApiResponse(responseCode = "422",
+                        description = "Already reversed, not reversible, or insufficient funds.",
+                        content = @Content(mediaType = PostingOpenApi.PROBLEM_JSON,
+                                schema = @Schema(implementation = PostingOpenApi.ProblemResponse.class))),
+                @ApiResponse(responseCode = "500", description = "Unexpected posting failure.",
+                        content = @Content(mediaType = PostingOpenApi.PROBLEM_JSON,
+                                schema = @Schema(implementation = PostingOpenApi.ProblemResponse.class))),
+                @ApiResponse(responseCode = "503",
+                        description = "Temporary reversal failure or unknown commit outcome.",
+                        content = @Content(mediaType = PostingOpenApi.PROBLEM_JSON,
+                                schema = @Schema(implementation = PostingOpenApi.ProblemResponse.class)))
+            })
     @PostMapping("/v1/transfers/{transferId}/reversals")
     public ResponseEntity<?> reverse(@PathVariable String transferId, @RequestHeader HttpHeaders headers) {
         if (!adminKey.accepts(headers.get(AdminKey.HEADER))) {
