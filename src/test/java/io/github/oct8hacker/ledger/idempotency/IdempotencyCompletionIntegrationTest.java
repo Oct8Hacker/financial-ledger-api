@@ -50,7 +50,7 @@ class IdempotencyCompletionIntegrationTest {
 
         assertThatThrownBy(() -> completion.complete(claim, new StoredResponse(201, BODY, null)))
                 .isInstanceOf(IllegalTransactionStateException.class);
-        assertThat(claims.claim(key, FINGERPRINT)).isInstanceOf(ClaimResult.InProgress.class);
+        assertThat(claims.claim(key, FINGERPRINT, new ClaimBudget())).isInstanceOf(ClaimResult.InProgress.class);
     }
 
     @ParameterizedTest
@@ -68,7 +68,8 @@ class IdempotencyCompletionIntegrationTest {
                     """, Boolean.class, key.hash())).isTrue();
         });
 
-        assertThat(claims.claim(key, FINGERPRINT)).isInstanceOfSatisfying(ClaimResult.Replay.class, replay -> {
+        var result = claims.claim(key, FINGERPRINT, new ClaimBudget());
+        assertThat(result).isInstanceOfSatisfying(ClaimResult.Replay.class, replay -> {
             assertThat(replay.response().status()).isEqualTo(responseStatus);
             assertThat(replay.response().body()).containsExactly(BODY);
             assertThat(replay.response().location()).isEqualTo(location);
@@ -103,13 +104,14 @@ class IdempotencyCompletionIntegrationTest {
 
     @Test
     void completedClaimCannotBeOverwrittenByTheSameOwner() {
-        Claim claim = claim();
+        var budget = new ClaimBudget();
+        Claim claim = ((ClaimResult.Claimed) claims.claim(key, FINGERPRINT, budget)).claim();
         transaction().executeWithoutResult(status -> completion.complete(claim, new StoredResponse(201, BODY, null)));
 
         assertThatThrownBy(() -> transaction().executeWithoutResult(status ->
                 completion.complete(claim, new StoredResponse(422, BODY, null))))
                 .isInstanceOf(ClaimLostException.class);
-        assertThat(claims.claim(key, FINGERPRINT)).isInstanceOfSatisfying(ClaimResult.Replay.class,
+        assertThat(claims.claim(key, FINGERPRINT, budget)).isInstanceOfSatisfying(ClaimResult.Replay.class,
                 replay -> assertThat(replay.response().status()).isEqualTo(201));
     }
 
@@ -120,11 +122,11 @@ class IdempotencyCompletionIntegrationTest {
         assertThatThrownBy(() -> transaction().executeWithoutResult(status ->
                 completion.complete(claim, new StoredResponse(999, BODY, null))))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(claims.claim(key, FINGERPRINT)).isInstanceOf(ClaimResult.InProgress.class);
+        assertThat(claims.claim(key, FINGERPRINT, new ClaimBudget())).isInstanceOf(ClaimResult.InProgress.class);
     }
 
     private Claim claim() {
-        return ((ClaimResult.Claimed) claims.claim(key, FINGERPRINT)).claim();
+        return ((ClaimResult.Claimed) claims.claim(key, FINGERPRINT, new ClaimBudget())).claim();
     }
 
     private TransactionTemplate transaction() {
