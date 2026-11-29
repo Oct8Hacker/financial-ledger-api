@@ -8,17 +8,11 @@ import io.github.oct8hacker.ledger.posting.CommitOutcomeUnknownException;
 import io.github.oct8hacker.ledger.posting.KeyedPosting;
 import io.github.oct8hacker.ledger.posting.PostingCommand;
 import io.github.oct8hacker.ledger.posting.PostingResult;
-import java.sql.SQLException;
-import java.sql.SQLTransientConnectionException;
-import java.util.Set;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.CannotCreateTransactionException;
 
 @Component
 class KeyedPostingHttp {
-    private static final Set<String> TEMPORARY_SQL_STATES = Set.of("40P01", "40001", "55P03", "57014");
-
     private final KeyedPosting posting;
 
     KeyedPostingHttp(KeyedPosting posting) {
@@ -32,7 +26,7 @@ class KeyedPostingHttp {
         } catch (CommitOutcomeUnknownException ex) {
             throw PostingProblemDetails.commitOutcomeUnknown();
         } catch (RuntimeException ex) {
-            throw temporaryFailure(ex) ? PostingProblemDetails.postingUnavailable()
+            throw PostingProblemDetails.temporaryFailure(ex) ? PostingProblemDetails.postingUnavailable()
                     : PostingProblemDetails.postingFailed();
         }
 
@@ -47,22 +41,5 @@ class KeyedPostingHttp {
             };
         };
         return StoredResponseHttpAdapter.toResponseEntity(response);
-    }
-
-    private static boolean temporaryFailure(Throwable error) {
-        boolean openingTransaction = false;
-        for (Throwable cause = error; cause != null && cause != cause.getCause(); cause = cause.getCause()) {
-            if (cause instanceof CannotCreateTransactionException) {
-                openingTransaction = true;
-            }
-            if (openingTransaction && cause instanceof SQLTransientConnectionException) {
-                return true;
-            }
-            if (cause instanceof SQLException sql && sql.getSQLState() != null
-                    && TEMPORARY_SQL_STATES.contains(sql.getSQLState())) {
-                return true;
-            }
-        }
-        return false;
     }
 }

@@ -53,7 +53,7 @@ public class KeyedPosting {
                     // Rolled back and no longer ours: no release, same budget (ADR-003 §4 step 4).
                     continue;
                 }
-                if (attempt.commitOutcomeUnknown() && !serverConfirmedRollback(ex)) {
+                if (attempt.commitOutcomeUnknown(ex)) {
                     throw new CommitOutcomeUnknownException(ex);
                 }
                 claims.release(claim);
