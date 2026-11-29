@@ -1,6 +1,6 @@
 ---
 name: local-check
-description: Confirm that the Financial Ledger API works on a team member's machine. Builds the project, runs the automated tests, starts the local server, calls the read-only GET /v1/health endpoint and reports pass or fail for each step. Use when someone says "local-check", "does it run on my machine", before opening a pull request, before a stage submission, or during the Stage 4 live demo.
+description: Confirm that the Financial Ledger API works on a team member's machine. Builds the project, runs the automated tests, starts the local server, calls the read-only GET /v1/health and GET /v1/reconciliation endpoints and reports pass or fail for each step. Use when someone says "local-check", "does it run on my machine", before opening a pull request, before a stage submission, or during the Stage 4 live demo.
 compatibility: Needs JDK 21 or newer, Docker with Docker Compose, curl and bash (Git Bash on Windows). Maven is not needed; the Maven wrapper in the repository downloads it.
 ---
 
@@ -25,8 +25,8 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
    | 0 Preflight | Checks `java -version` (21 or newer), that Docker points at the **local** engine and is running, that no JVM/Maven options set Spring or database settings, and that the port is free; starts PostgreSQL 18 with `docker compose up -d --wait db` and reads its local port | everything is present, local and healthy; lists any database variables it is ignoring |
    | 1 Build | `./mvnw -B -DskipTests package` (limit 5 min) | exit code 0 and an application jar in `target/` |
    | 2 Tests | `./mvnw -B verify`: Checkstyle and every test, against the `ledger_test` database (limit 10 min, TQ-5) | exit code 0; reports run / failed / errors / skipped counts and failed test names |
-   | 3 Start server | Runs the jar on the chosen port with throwaway `LEDGER_ADMIN_KEY` and `LEDGER_HMAC_KEY` values generated for this run (NFR-8, never printed) | the port answers within 60 s and the process is alive |
-   | 4 GET /v1/health | `curl` the read-only endpoint, which runs a read-only database query (SRS section 4.1, TBD-6) | HTTP 200 with `"status":"ok"` and `"database":"ok"` |
+   | 3 Start server | Runs the jar on the chosen port with your `LEDGER_HMAC_KEY` and `LEDGER_ADMIN_KEY` from the environment or `.env`, or else throwaway keys for this run (NFR-8, never printed); points `LEDGER_CHECKPOINT_DIR` at `.local/checkpoints` and writes the genesis record there if the folder is new | the port answers within 60 s and the process is alive; fails if only one of the two keys is set |
+   | 4 Read-only API | `GET /v1/health` (a read-only database query, SRS section 4.1, TBD-6), then `GET /v1/reconciliation` with the admin key (FR-5, never changes data, FR-5.10) | health is 200 with `"status":"ok"` and `"database":"ok"`, and reconciliation is 200 with `ok`. A `mismatch` passes with a note when the keys are throwaway (earlier entries used other keys) and fails when your own keys are set |
    | 5 Report | Stops the server (unless `--keep-running`), stops the database container only if this run started it, prints the report | exit code 0 if every step passed, 1 otherwise |
 
    When a step fails, every later step is reported `SKIP`, so the report shows which step broke (SK-2.2).
@@ -41,7 +41,7 @@ Prove, step by step, that the project builds, passes its tests, starts, and answ
    - Step 1: a compile error.
    - Step 2: a failing test or a Checkstyle violation.
    - Step 3: the database settings or a port conflict; see `step-3.log`.
-   - Step 4: a 503 with problem details means the server is up but cannot reach the database.
+   - Step 4: a 503 with problem details means the server is up but cannot reach the database. A reconciliation `mismatch` with your own keys usually means the local ledger holds entries from an older key: reset it with `docker compose down -v`; `reconciliation-body.json` shows the failing check.
 3. **Do not fix anything as part of this skill.** Report what broke; fixing is a separate task.
 
 ## Report format
@@ -50,8 +50,8 @@ local-check  2026-11-26 18:02  (MINGW64_NT-10.0-26300, java version "25.0.1")
 [PASS] 0 Preflight          3s  Java 25, local Docker, PostgreSQL 18 on localhost:5432, port 8081 free
 [PASS] 1 Build             14s  target/financial-ledger-api-0.0.1-SNAPSHOT.jar
 [PASS] 2 Tests             41s  9 run, 0 failed, 0 errors, 0 skipped
-[PASS] 3 Start server       6s  port 8081
-[PASS] 4 GET /v1/health     0s  200 {"status":"ok","database":"ok"}
+[PASS] 3 Start server       6s  port 8081, keys from .env or the environment, checkpoints in .local/checkpoints
+[PASS] 4 Read-only API      1s  health ok; reconciliation ok
 RESULT: PASS
 ```
 A failure:
@@ -60,13 +60,13 @@ A failure:
 [PASS] 1 Build             13s  target/financial-ledger-api-0.0.1-SNAPSHOT.jar
 [FAIL] 2 Tests             38s  9 run, 1 failed, 0 errors, 0 skipped: HealthControllerTest.returnsOkWhenTheDatabaseAnswers
 [SKIP] 3 Start server
-[SKIP] 4 GET /v1/health
+[SKIP] 4 Read-only API
 RESULT: FAIL at step 2  (log: target/local-check/step-2.log)
 ```
 
 ## Rules
-- Read-only: call only `GET /v1/health`. Never call an endpoint that creates or moves money.
-- Never print, log or commit the admin key, the HMAC key or database passwords (NFR-8, AGENTS.md rule 3).
+- Read-only: call only `GET /v1/health` and `GET /v1/reconciliation`. Never call an endpoint that creates or moves money.
+- Never print, log or commit the admin key, the HMAC key or database passwords (NFR-8, AGENTS.md rule 3). `.env` is read by name only, never sourced, and the admin key reaches curl on stdin, never on a command line.
 - Never edit source files, commit or push. This skill only checks.
 - Never point the run at a shared or production database. The script enforces this; do not work around it by editing the script or by running Maven or the jar by hand with other settings.
 - Let the script finish or interrupt it with Ctrl-C; never kill it with `kill -9`, which skips cleanup.

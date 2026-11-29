@@ -46,7 +46,7 @@ cd "$ROOT" || exit 2
 LOG_DIR="target/local-check"
 mkdir -p "$LOG_DIR"
 
-STEP_NAMES=("Preflight" "Build" "Tests" "Start server" "GET /v1/health")
+STEP_NAMES=("Preflight" "Build" "Tests" "Start server" "Read-only API")
 RESULTS=()
 TIMES=()
 DETAILS=()
@@ -162,6 +162,15 @@ port_open() {
 record() {   # record STEP RESULT SECONDS DETAIL
     RESULTS[$1]="$2"; TIMES[$1]="$3"; DETAILS[$1]="$4"
     if [ "$2" = "FAIL" ] && [ -z "$FAILED_AT" ]; then FAILED_AT="$1"; fi
+}
+
+# env_file_value NAME: NAME's value from the repository's own .env (gitignored), read by name only.
+# The file is never sourced or executed, and the value is never printed.
+env_file_value() {
+    [ -f .env ] || return 0
+    tr -d '\r' <.env \
+        | grep -m1 -E "^[[:space:]]*(export[[:space:]]+)?$1=" \
+        | sed -E "s/^[[:space:]]*(export[[:space:]]+)?$1=//; s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/"
 }
 
 random_key() {   # 32 random bytes, base64; never printed
@@ -343,19 +352,56 @@ fi
 if [ -z "$FAILED_AT" ]; then
     CURRENT_STEP=3
     start=$SECONDS
-    # Throwaway local keys (NFR-8): generated per run, never printed or written to logs.
-    # The command-line datasource URL outranks every other Spring setting.
-    LEDGER_ADMIN_KEY="$(random_key)" LEDGER_HMAC_KEY="$(random_key)" SERVER_PORT="$PORT" \
-        safe_env java "$SERVER_MARK" -jar "$JAR" "--spring.datasource.url=$LOCAL_DB_URL" >"$LOG_DIR/step-3.log" 2>&1 &
-    SERVER_PID=$!
+    # Keys (NFR-8): the developer's own LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY from the environment or .env,
+    # so the local ledger stays verifiable across runs; otherwise throwaway keys for this run only.
+    # Never printed or written to logs.
+    HMAC_KEY="${LEDGER_HMAC_KEY:-$(env_file_value LEDGER_HMAC_KEY)}"
+    ADMIN_KEY="${LEDGER_ADMIN_KEY:-$(env_file_value LEDGER_ADMIN_KEY)}"
+    STABLE_KEYS=0
+    KEY_SOURCE="throwaway keys"
+    key_problem=""
+    if [ -n "$HMAC_KEY" ] || [ -n "$ADMIN_KEY" ]; then
+        if [ -z "$HMAC_KEY" ] || [ -z "$ADMIN_KEY" ]; then
+            key_problem="set both LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY (environment or .env), or neither"
+        fi
+        STABLE_KEYS=1
+        KEY_SOURCE="keys from .env or the environment"
+    else
+        HMAC_KEY="$(random_key)"
+        ADMIN_KEY="$(random_key)"
+    fi
+    # Retained checkpoints (ADR-004) for reconciliation: a local folder outside PostgreSQL. A new folder
+    # gets the genesis record; an existing one is used as it is.
+    CHECKPOINT_DIR="${LEDGER_CHECKPOINT_DIR:-$(env_file_value LEDGER_CHECKPOINT_DIR)}"
+    CHECKPOINT_DIR="${CHECKPOINT_DIR:-.local/checkpoints}"
+    if [ -z "$key_problem" ] && ! mkdir -p "$CHECKPOINT_DIR" 2>/dev/null; then
+        key_problem="cannot create the checkpoint folder $CHECKPOINT_DIR"
+    fi
+    if [ -z "$key_problem" ] && [ -z "$(ls -A "$CHECKPOINT_DIR" 2>/dev/null)" ]; then
+        printf '0|null|%s|%s\n' "$(printf '0%.0s' $(seq 1 64))" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            >"$CHECKPOINT_DIR/0000000000.anchor"
+    fi
+    if [ -n "$key_problem" ]; then
+        printf '%s\n' "$key_problem" >"$LOG_DIR/step-3.log"
+        record 3 FAIL $((SECONDS - start)) "$key_problem"
+    else
+        # The command-line datasource URL outranks every other Spring setting.
+        LEDGER_ADMIN_KEY="$ADMIN_KEY" LEDGER_HMAC_KEY="$HMAC_KEY" LEDGER_CHECKPOINT_DIR="$CHECKPOINT_DIR" \
+            SERVER_PORT="$PORT" \
+            safe_env java "$SERVER_MARK" -jar "$JAR" "--spring.datasource.url=$LOCAL_DB_URL" \
+            >"$LOG_DIR/step-3.log" 2>&1 &
+        SERVER_PID=$!
+    fi
     up=0
     for _ in $(seq 1 60); do
-        if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+        if [ -z "$SERVER_PID" ] || ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
         if port_open "$PORT"; then up=1; break; fi
         sleep 1
     done
-    if [ "$up" -eq 1 ]; then
-        record 3 PASS $((SECONDS - start)) "port $PORT"
+    if [ -n "$key_problem" ]; then
+        :
+    elif [ "$up" -eq 1 ]; then
+        record 3 PASS $((SECONDS - start)) "port $PORT, $KEY_SOURCE, checkpoints in $CHECKPOINT_DIR"
     elif kill -0 "$SERVER_PID" 2>/dev/null; then
         record 3 FAIL $((SECONDS - start)) "server did not open port $PORT within 60s"
     else
@@ -364,17 +410,34 @@ if [ -z "$FAILED_AT" ]; then
     fi
 fi
 
-# ---- Step 4: call the read-only endpoint ------------------------------------------------
+# ---- Step 4: call the read-only endpoints -----------------------------------------------
 if [ -z "$FAILED_AT" ]; then
     CURRENT_STEP=4
     start=$SECONDS
     status="$(curl -s -o "$LOG_DIR/health-body.json" -w '%{http_code}' --max-time 15 "http://localhost:$PORT/v1/health")"
     body="$(cat "$LOG_DIR/health-body.json" 2>/dev/null)"
-    printf 'HTTP %s\n%s\n' "$status" "$body" >"$LOG_DIR/step-4.log"
-    if [ "$status" = "200" ] && echo "$body" | grep -q '"status":"ok"' && echo "$body" | grep -q '"database":"ok"'; then
-        record 4 PASS $((SECONDS - start)) "200 $body"
+    # Reconciliation never changes data (FR-5.10). The admin key reaches curl on stdin as a config line,
+    # so it is never on a command line, in a file or in the logs.
+    recon_status="$(printf 'header = "X-Admin-Key: %s"\n' "$ADMIN_KEY" \
+        | curl -s -K - -o "$LOG_DIR/reconciliation-body.json" -w '%{http_code}' --max-time 30 \
+            "http://localhost:$PORT/v1/reconciliation")"
+    recon="$(grep -m1 -oE '"status":"(ok|mismatch)"' "$LOG_DIR/reconciliation-body.json" 2>/dev/null \
+        | sed -E 's/.*:"(.*)"/\1/')"
+    printf 'GET /v1/health: HTTP %s\n%s\nGET /v1/reconciliation: HTTP %s, status %s (body in reconciliation-body.json)\n' \
+        "$status" "$body" "$recon_status" "${recon:-none}" >"$LOG_DIR/step-4.log"
+    if ! { [ "$status" = "200" ] && echo "$body" | grep -q '"status":"ok"' && echo "$body" | grep -q '"database":"ok"'; }; then
+        record 4 FAIL $((SECONDS - start)) "health: ${status:-no response} ${body}"
+    elif [ "$recon_status" != "200" ] || [ -z "$recon" ]; then
+        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation: HTTP ${recon_status:-no response} (see step-4.log)"
+    elif [ "$recon" = "ok" ]; then
+        record 4 PASS $((SECONDS - start)) "health ok; reconciliation ok"
+    elif [ "$STABLE_KEYS" -eq 0 ]; then
+        # Entries from earlier runs were hashed with other throwaway keys, so the chain cannot verify.
+        record 4 PASS $((SECONDS - start)) "health ok; reconciliation mismatch (expected with throwaway keys and \
+earlier entries: set LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY in .env)"
     else
-        record 4 FAIL $((SECONDS - start)) "${status:-no response} ${body}"
+        record 4 FAIL $((SECONDS - start)) "health ok; reconciliation mismatch with stable keys: see \
+reconciliation-body.json (entries from an older key? reset with docker compose down -v)"
     fi
 fi
 

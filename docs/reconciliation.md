@@ -4,6 +4,8 @@ Call `GET /v1/reconciliation` with the `X-Admin-Key` header. Set `LEDGER_ADMIN_K
 
 The API reads retained checkpoint records from `LEDGER_CHECKPOINT_DIR`, which defaults to `/var/lib/ledger-checkpoints/records`. Point it at the API's read-only view of the operator archive. For genesis initialization, permissions and scheduling, see [checkpoint operations](checkpoints.md).
 
+**Local development.** On a laptop there is no operator archive. [local-check](../skills/local-check/SKILL.md) points `LEDGER_CHECKPOINT_DIR` at `.local/checkpoints` (gitignored) and writes the genesis record there the first time, so reconciliation returns 200 locally and in the Stage 4 demo. The chain then verifies from genesis to the head. To keep earlier local entries verifiable, set your own `LEDGER_HMAC_KEY` and `LEDGER_ADMIN_KEY` in `.env` (see `.env.example`); with throwaway keys, entries from earlier runs report `mismatch`. A local folder is not tamper-evident storage: it is for development only.
+
 A completed scan returns 200 with `status` set to `ok` or `mismatch` and `Cache-Control: no-store`. It includes `snapshot_time`, `latest_checkpoint_time`, `currency_totals`, `wallets_checked`, and a `checks` list with these names:
 
 | Check | What it verifies | Failure details |

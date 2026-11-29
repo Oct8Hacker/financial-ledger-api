@@ -17,6 +17,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+# local-check's retained checkpoints for this machine's local ledger
+/.local/
 
 # Python
 __pycache__/
