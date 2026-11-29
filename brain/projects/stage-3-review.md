@@ -54,10 +54,11 @@ This draft follows the Stage 3 criteria in [[sdlc-workflow-requirements]] and re
 - [x] Record DEF-03 and DEF-04 and link the Stage 3 verification evidence. [PR #63](https://github.com/Oct8Hacker/financial-ledger-api/pull/63) · [Defect log](../../docs/testing/defect-log.md) · [Traceability matrix](../../docs/traceability-matrix.md)
 - [x] Record the release disposition. The annotated `v0.3` tag lists NFR-1 as a known gap. [v0.3 tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3)
 - [x] Review and merge the Stage 3 record. Oct8Hacker approved and merged #61. The `v0.3` tag points to that merge commit, `6c91908`. [Stage 3 PR](https://github.com/Oct8Hacker/financial-ledger-api/pull/61)
-- [ ] Assign a Stage 4 owner to investigate transfer latency against the existing NFR-1 target.
+- [x] Assign a Stage 4 owner to investigate transfer latency against the existing NFR-1 target. Owner: Taneesh-Bhojawala.
 
 ## Follow-ups
 
+- NFR-1: Taneesh-Bhojawala investigates where the p95 transfer latency goes in Stage 4, starting with the single chain-head lock (ADR-004), then either fixes it or records a reasoned change to the target. [NFR-1 measurements](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
 - TBD-12 still needs direct claim-to-completion timings and takeover measurements. The load results measured client-visible HTTP latency. [Lease evidence](../../docs/testing/load-test-evidence.md#tbd-12-idempotency-lease)
 
 ## Links
