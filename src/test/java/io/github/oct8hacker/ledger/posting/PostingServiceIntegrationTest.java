@@ -43,7 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest
 @ActiveProfiles("test")
-@Import(PostingFixtures.Renderer.class)
+@Import({PostingFixtures.Renderer.class, CommitFaults.class})
 class PostingServiceIntegrationTest {
 
     @Autowired
@@ -72,6 +72,7 @@ class PostingServiceIntegrationTest {
     @AfterEach
     void resetHooks() {
         hooks.reset();
+        CommitFaults.disarm();
     }
 
     // ---- deposits and transfers (FR-1.7, FR-2.1, FR-1.9 to FR-1.11) --------------------------------
@@ -401,10 +402,15 @@ class PostingServiceIntegrationTest {
     }
 
     // ---- COMMIT failures and the funding account (PR #55 review) -------------------------------------
+    //
+    // The first three tests are fault-injection tests of the commit classifier: the failure is thrown from
+    // beforeCommit, after the posting body finished but before JDBC sends COMMIT, so the transaction really
+    // rolls back. They check which errors release the claim and which keep it. The fourth covers the other
+    // recovery outcome: the server commits and only the acknowledgement is lost.
 
     @Test
     @Tag("FR-2.10")
-    void aCommitRejectedByTheServerOnEveryAttemptReleasesTheClaim() {
+    void classifierFaultARejectedCommitOnEveryAttemptReleasesTheClaim() {
         UUID source = fixtures.fundedWallet("INR", 1_000);
         UUID destination = fixtures.newWallet("INR");
         long head = fixtures.headSequence();
@@ -412,7 +418,7 @@ class PostingServiceIntegrationTest {
         String reference = reference();
         AtomicInteger attempts = new AtomicInteger();
         hooks.setAttemptStarted(attempts::incrementAndGet);
-        failEveryCommitWith(new SQLException("could not serialize access", "40001"));
+        failBeforeJdbcCommitWith(new SQLException("could not serialize access", "40001"));
 
         assertThatThrownBy(() -> fixtures.transfer(key, source, destination, 100, reference))
                 .satisfies(ex -> assertThat(sqlState(ex)).isEqualTo("40001"));
@@ -424,19 +430,77 @@ class PostingServiceIntegrationTest {
 
     @Test
     @Tag("FR-2.10")
-    void aLostCommitAcknowledgementKeepsTheClaim() {
+    void classifierFaultAConnectionErrorAtCommitKeepsTheClaim() {
         UUID source = fixtures.fundedWallet("INR", 1_000);
         UUID destination = fixtures.newWallet("INR");
         long head = fixtures.headSequence();
         IdempotencyKey key = newKey();
         String reference = reference();
-        failEveryCommitWith(new SQLException("connection lost", "08006"));
+        failBeforeJdbcCommitWith(new SQLException("connection lost", "08006"));
 
         assertThatThrownBy(() -> fixtures.transfer(key, source, destination, 100, reference))
                 .isInstanceOf(CommitOutcomeUnknownException.class);
 
         assertNothingPosted(reference, source, 1_000, destination, 0, head);
         assertThat(fixtures.claimRows(key)).as("outcome unknown: the claim stays for replay or takeover").isEqualTo(1);
+    }
+
+    @Test
+    @Tag("FR-2.10")
+    void classifierFaultStatementCompletionUnknownKeepsTheClaim() {
+        UUID source = fixtures.fundedWallet("INR", 1_000);
+        UUID destination = fixtures.newWallet("INR");
+        long head = fixtures.headSequence();
+        IdempotencyKey key = newKey();
+        String reference = reference();
+        AtomicInteger attempts = new AtomicInteger();
+        hooks.setAttemptStarted(attempts::incrementAndGet);
+        failBeforeJdbcCommitWith(new SQLException("statement completion unknown", "40003"));
+
+        assertThatThrownBy(() -> fixtures.transfer(key, source, destination, 100, reference))
+                .isInstanceOf(CommitOutcomeUnknownException.class);
+
+        assertThat(attempts).as("40003 is not retried").hasValue(1);
+        assertNothingPosted(reference, source, 1_000, destination, 0, head);
+        assertThat(fixtures.claimRows(key)).as("40003 does not prove a rollback: the claim stays").isEqualTo(1);
+    }
+
+    @Test
+    @Tag("FR-2.4")
+    @Tag("FR-2.10")
+    void aCommitWhoseAcknowledgementIsLostReplaysWithoutASecondPosting() {
+        UUID source = fixtures.fundedWallet("INR", 1_000);
+        UUID destination = fixtures.newWallet("INR");
+        long head = fixtures.headSequence();
+        IdempotencyKey key = newKey();
+        String reference = reference();
+        hooks.setAfterBalanceUpdate(CommitFaults::loseNextCommitAcknowledgement);
+
+        assertThatThrownBy(() -> fixtures.transfer(key, source, destination, 100, reference))
+                .as("the caller cannot know the commit succeeded").isInstanceOf(CommitOutcomeUnknownException.class);
+        hooks.reset();
+
+        assertThat(fixtures.transactionsWithReference(reference)).as("the server did commit").isEqualTo(1);
+        assertThat(fixtures.balance(source)).isEqualTo(900).isEqualTo(fixtures.ledgerBalance(source));
+        assertThat(fixtures.balance(destination)).isEqualTo(100).isEqualTo(fixtures.ledgerBalance(destination));
+        assertThat(fixtures.headSequence()).isGreaterThan(head);
+        long headAfterCommit = fixtures.headSequence();
+
+        PostingResult retry = fixtures.transfer(key, source, destination, 100, reference);
+
+        assertThat(retry).isInstanceOf(PostingResult.NotClaimed.class);
+        ClaimResult claim = ((PostingResult.NotClaimed) retry).result();
+        assertThat(claim).as("same key: the completed response is replayed").isInstanceOf(ClaimResult.Replay.class);
+        StoredResponse replayed = ((ClaimResult.Replay) claim).response();
+        assertThat(replayed.status()).isEqualTo(201);
+        UUID committed = db.queryForObject("SELECT id FROM transactions WHERE reference_id = ?", UUID.class,
+                reference);
+        assertThat(new String(replayed.body(), java.nio.charset.StandardCharsets.UTF_8))
+                .as("the response stored by the committed posting").contains(committed.toString());
+        assertThat(replayed.location()).isEqualTo("/v1/transfers/" + committed);
+        assertThat(fixtures.transactionsWithReference(reference)).as("no second posting").isEqualTo(1);
+        assertThat(fixtures.balance(source)).isEqualTo(900);
+        assertThat(fixtures.headSequence()).isEqualTo(headAfterCommit);
     }
 
     @Test
@@ -498,8 +562,12 @@ class PostingServiceIntegrationTest {
         assertThat(fixtures.balance(source)).isEqualTo(700);
     }
 
-    /** Makes COMMIT itself fail, after the posting body finished, as PostgreSQL or the network would. */
-    private void failEveryCommitWith(SQLException error) {
+    /**
+     * Fault injection for the classifier: fails every attempt in beforeCommit, after the posting body finished
+     * but before JDBC sends COMMIT, so Spring rolls the transaction back. It does not model a lost
+     * acknowledgement after a successful commit; {@link CommitFaults} does that.
+     */
+    private void failBeforeJdbcCommitWith(SQLException error) {
         hooks.setAfterBalanceUpdate(() -> TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
                     @Override

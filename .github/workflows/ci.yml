@@ -31,7 +31,14 @@ jobs:
       - name: Validate brain notes (frontmatter, broken links)
         run: python scripts/validate_brain.py
       - name: Validator regression tests
-        run: python -m pytest -q tests
+        run: python -m pytest -q tests --junitxml=target/pytest-results.xml
+      - name: Publish validator test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: validator-test-results
+          path: target/pytest-results.xml
+          if-no-files-found: warn
 
   lint:
     name: Lint
@@ -94,3 +101,10 @@ jobs:
           DB_PASSWORD: ledger_local_only
       - name: Verify independent checkpoint publication and permissions
         run: bash scripts/test_checkpoint_permissions.sh
+      - name: Publish Java test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-test-results
+          path: target/surefire-reports/TEST-*.xml
+          if-no-files-found: warn

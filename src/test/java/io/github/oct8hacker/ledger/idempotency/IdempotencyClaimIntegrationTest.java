@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -75,6 +76,9 @@ class IdempotencyClaimIntegrationTest {
                 """, Boolean.class, FIRST.hash(), key.hash())).isTrue();
     }
 
+    @Tag("FR-2.4")
+    @Tag("FR-2.5")
+    @Tag("TQ-4")
     @Test
     void completedClaimReplaysExactBytesOrRejectsAMismatch() {
         seed(false);
@@ -83,6 +87,8 @@ class IdempotencyClaimIntegrationTest {
         assertThat(service.claim(key, DIFFERENT, new ClaimBudget())).isInstanceOf(ClaimResult.PayloadMismatch.class);
     }
 
+    @Tag("FR-2.8")
+    @Tag("TQ-4")
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void inProgressReturnsConflictWithoutChangingTheRow(boolean expired) {

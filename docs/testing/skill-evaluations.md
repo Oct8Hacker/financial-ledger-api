@@ -82,3 +82,69 @@ Evaluator: Taneesh-Bhojawala with Codex. Date: 2026-11-27. Environment: Windows 
 A separate Linux container check confirmed that dotted and hyphenated Spring names, including `spring.datasource.url` and `Spring-Flyway.Url`, were removed from the subprocess environment while the script's local database URLs remained set. This check exercised the environment filter on Linux. The full L17 run used Git Bash on Windows.
 
 The Windows/JDK 21 evaluation also exercised deliberate build and test failures, invalid arguments, an occupied port, unavailable Docker via a nonexistent local pipe, JVM option redaction with dummy values, SIGTERM during build and server startup, and cleanup with an already running database. The health check returned HTTP 503 with problem details after the evaluation database was stopped. Secret checks searched known dummy values and the local test password. Generated keys were outside that exact-value check.
+
+### Stage 3 update: stable keys and local reconciliation
+
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Machine: Windows 11, Git Bash, JDK 25 (building for Java 21), Docker Desktop 29.7.2, PostgreSQL 18.7, in a dedicated Compose project. Change under test: step 3 takes `LEDGER_HMAC_KEY` and `LEDGER_ADMIN_KEY` from the environment or `.env` (read by name, never sourced) and points `LEDGER_CHECKPOINT_DIR` at `.local/checkpoints`; step 4 also calls `GET /v1/reconciliation`, with the admin key sent to curl on stdin. These follow-ups were promised in the #48 and #50 reviews. Human review remains pending.
+
+| Case | Setup and expected behavior | Observed | Result |
+|---|---|---|---|
+| L18 Throwaway keys, fresh ledger | No keys anywhere, new database, no `.local`. Expect throwaway keys, a new genesis record and reconciliation `ok`. | Steps 0–4 PASS: "throwaway keys, checkpoints in .local/checkpoints"; `0000000000.anchor` held the genesis record (sequence 0, 32 zero bytes); "health ok; reconciliation ok". | Pass |
+| L19 Keys from `.env`, no secrets | `.env` with both keys (one quoted). Sample every process command line once a second during the run. Expect the keys to be used and to appear nowhere. | Steps 0–4 PASS: "keys from .env or the environment"; the existing genesis record was reused byte for byte. Both key values: 0 hits in the report, 0 in `target/local-check` logs and bodies, and 0 in 6,247 sampled command lines (150 from this run's JVMs). | Pass |
+| L20 Only one key set | `.env` with only `LEDGER_HMAC_KEY`, then only `LEDGER_ADMIN_KEY`. Expect step 3 to fail before starting the server, with the reason in `step-3.log`. | Both: step 3 FAIL "set both LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY (environment or .env), or neither", step 4 SKIP, exit 1, the same text in `step-3.log`, database stopped as found. The first run found the stale-log gap, fixed before the second. | Pass with fix |
+| L21 Mismatch with own keys | Owner-role insert of one deposit pair with bogus hashes into the local `ledger` database; `.env` keys set. Expect step 4 FAIL with the reset hint. | Step 4 FAIL "reconciliation mismatch with stable keys: see reconciliation-body.json (entries from an older key? reset with docker compose down -v)"; the body showed `hash_chain` `hash_mismatch` at sequence 1. Exit 1. | Pass |
+| L22 Mismatch with throwaway keys | The same database, no keys. Expect PASS with a note that explains it. | Step 4 PASS "health ok; reconciliation mismatch (expected with throwaway keys and earlier entries: set LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY in .env)". Exit 0. Superseded: the PR #57 review showed this passes mismatches that have nothing to do with the key; see L22b and L24. | Replaced |
+
+
+Not covered: a real posting (W3 and the money endpoints are not on `main` yet, so these cases used a direct owner-role insert), macOS and Linux shells, and an unreadable checkpoint folder (G4 covers a failed listing at function level). The evaluation database and `.local` were removed afterwards.
+
+### Stage 3 update: PR #57 review fixes
+
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Same machine and versions as above, a dedicated Compose project, fresh database per series. Changes under test: both API requests use `curl -q --noproxy '*'` against `127.0.0.1`; a `mismatch` fails when a key-independent check (`currency_totals`, `wallet_balances`, `transaction_balance`) fails, and is `INCONCLUSIVE` (exit 3) when only `hash_chain` fails under throwaway keys; only the script-managed `.local/checkpoints` is initialized, atomically and without replacing an existing anchor; throwaway keys are checked to be canonical 32-byte Base64. Each review case was also run with the script from 56ebfaf ("baseline"). Human review remains pending.
+
+| Case | Setup and expected behavior | Observed | Result |
+|---|---|---|---|
+| L18 again | No keys, new database, no `.local`. Expect PASS and a genesis record with no temporary file left. | Steps 0–4 PASS, exit 0; `.local` held only `checkpoints/0000000000.anchor` (sequence 0, 64 zero hex digits). Repeated after the key-generation fix: PASS, exit 0. | Pass |
+| L23 Proxy and curl config | `.env` keys; `HTTP_PROXY`, `http_proxy`, `ALL_PROXY` and `all_proxy` set to a decoy listener on `127.0.0.1:18999`, `NO_PROXY` empty, and `CURL_HOME` with a `.curlrc` that sets the same proxy and `trace-ascii`. Expect no decoy connection and no trace. | Fixed: steps 0–4 PASS, exit 0, 0 decoy connections, no trace output, keys in no report or log. Baseline: both requests went to the decoy (`GET http://localhost:8080/v1/health` and `/v1/reconciliation`), the trace output included the `X-Admin-Key` header, and step 4 failed with HTTP 000. That baseline report was deleted. | Pass |
+| L22b Hash chain only, throwaway keys | Owner-role insert of one balanced INR deposit pair with bogus hashes (stored balances moved too), no keys. Expect INCONCLUSIVE, not PASS. | Fixed: step 4 INCONCLUSIVE, failed checks `hash_chain`, "RESULT: INCONCLUSIVE at step 4", exit 3. Baseline: step 4 PASS, exit 0. | Pass |
+| L24 Balance mismatch, throwaway keys | Add an unbalanced deposit pair (stored balances not moved), no keys. Expect FAIL naming the check. | Fixed: step 4 FAIL "reconciliation mismatch in wallet_balances", failed checks `hash_chain wallet_balances`, exit 1. The baseline run stopped at step 3 because its generated admin key was rejected as not canonical Base64; see L26. The baseline's step 4 branch passes any mismatch under throwaway keys, as L22b shows. | Pass |
+| L25 Configured checkpoint folder | `LEDGER_CHECKPOINT_DIR` set to an existing empty folder. Expect it passed through and never written. | Step 3 PASS "(configured, not written)"; the folder still had 0 entries afterwards; reconciliation answered 503 for the missing anchor, so step 4 FAIL, exit 1. | Pass |
+| L26 Throwaway key generation | Generate 200 keys; then make `/dev/urandom` fail, then both sources. Expect only canonical 44-character keys, the openssl fallback, then a step 3 failure instead of a bad key. | 200 of 200 valid; openssl fallback gave a valid key; with both sources failing, the function returned nothing, which step 3 reports as "could not generate throwaway keys". | Pass with fix |
+
+Function-level cases for the genesis writer, run against the function extracted from the script:
+
+| Case | Expected | Result |
+|---|---|---|
+| G1 New folder | Created, one anchor, no temporary file left | Pass |
+| G2 Existing anchor | Left byte for byte | Pass |
+| G3 Anchor appears between the listing and the publish | Not replaced; success | Pass |
+| G4 Listing fails | Error; nothing written | Pass |
+| G5 Folder cannot be created | Error | Pass |
+| G6 Temporary file cannot be written | Error; no anchor | Pass |
+
+### Stage 3 update: PR #57 second review
+
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Same machine and versions as above. Changes under test: under throwaway keys, step 4 is `INCONCLUSIVE` only when every `hash_chain` failure has the reason `hash_mismatch`; any other reason fails as a structural break. Step 4 output points at `reconciliation-body.json` or the 503 problem details and never suggests `docker compose down -v`. Each synthetic case was also run with the script from 3e6d6a2 ("baseline"). Human review remains pending.
+
+| Case | Setup and expected behavior | Observed | Result |
+|---|---|---|---|
+| L27 Sequence gap, throwaway keys | Fresh database, one PASS run, then an owner-role insert of entries at sequences s+2 and s+3 (nothing at s+1), no keys. Expect FAIL, not INCONCLUSIVE. | Step 4 FAIL "hash_chain sequence_gap is a structural break that no key explains", reasons `sequence_gap`, exit 1. | Pass |
+| L22b again | Fresh database, one PASS run, then the balanced deposit pair with bogus hashes, no keys. Expect INCONCLUSIVE. | Step 4 INCONCLUSIVE "hash_mismatch under throwaway keys cannot be told apart from tampering", reasons `hash_mismatch`, exit 3. | Pass |
+
+Both series started with a fresh-database run that passed steps 0–4 (exit 0). No report or log contains a key or `down -v`.
+
+Synthetic cases run the script's step 4 block unchanged, with only the HTTP call replaced by a stub that serves a fixed response. Every case also checks that the output does not contain `down -v`.
+
+| Case | Response | Expected | Fixed | Baseline |
+|---|---|---|---|---|
+| S1 | `ok` | PASS | Pass | Pass |
+| S2 | `hash_chain` `hash_mismatch`, throwaway keys | INCONCLUSIVE | Pass | Verdict right, but suggests `down -v` |
+| S3 (6 cases) | `hash_chain` with `sequence_gap`, `predecessor_mismatch`, `invalid_entry_metadata`, `checkpoint_mismatch`, `checkpoint_entry_missing` or `head_mismatch`, throwaway keys | FAIL "structural break" | Pass | Fail (INCONCLUSIVE) |
+| S4 | `hash_chain` `hash_mismatch`, stable keys | FAIL | Pass | Verdict right, but suggests `down -v` |
+| S5 | `hash_chain` `sequence_gap`, stable keys | FAIL naming the reason | Pass | Fail (no reason, suggests `down -v`) |
+| S6 | `wallet_balances` and `hash_chain`, throwaway keys | FAIL naming `wallet_balances` | Pass | Pass |
+| S7 | `currency_totals`, throwaway keys | FAIL naming `currency_totals` | Pass | Pass |
+| S8 | HTTP 503 with problem details | FAIL pointing at the problem details | Pass | Fail (only "see step-4.log") |
+| S9 | `hash_chain` failure with no reason, throwaway keys | FAIL | Pass | Fail (INCONCLUSIVE) |
+
+Fixed: 14 of 14. Baseline: 3 of 14.
