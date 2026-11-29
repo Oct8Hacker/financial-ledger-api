@@ -33,6 +33,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -398,6 +400,71 @@ class PostingServiceIntegrationTest {
         assertNothingPosted(reference, source, 1_000, destination, 0, head);
     }
 
+    // ---- COMMIT failures and the funding account (PR #55 review) -------------------------------------
+
+    @Test
+    @Tag("FR-2.10")
+    void aCommitRejectedByTheServerOnEveryAttemptReleasesTheClaim() {
+        UUID source = fixtures.fundedWallet("INR", 1_000);
+        UUID destination = fixtures.newWallet("INR");
+        long head = fixtures.headSequence();
+        IdempotencyKey key = newKey();
+        String reference = reference();
+        AtomicInteger attempts = new AtomicInteger();
+        hooks.setAttemptStarted(attempts::incrementAndGet);
+        failEveryCommitWith(new SQLException("could not serialize access", "40001"));
+
+        assertThatThrownBy(() -> fixtures.transfer(key, source, destination, 100, reference))
+                .satisfies(ex -> assertThat(sqlState(ex)).isEqualTo("40001"));
+
+        assertThat(attempts).as("40001 at COMMIT is retried, 3 attempts").hasValue(3);
+        assertNothingPosted(reference, source, 1_000, destination, 0, head);
+        assertThat(fixtures.claimRows(key)).as("the server confirmed the rollback: released").isZero();
+    }
+
+    @Test
+    @Tag("FR-2.10")
+    void aLostCommitAcknowledgementKeepsTheClaim() {
+        UUID source = fixtures.fundedWallet("INR", 1_000);
+        UUID destination = fixtures.newWallet("INR");
+        long head = fixtures.headSequence();
+        IdempotencyKey key = newKey();
+        String reference = reference();
+        failEveryCommitWith(new SQLException("connection lost", "08006"));
+
+        assertThatThrownBy(() -> fixtures.transfer(key, source, destination, 100, reference))
+                .isInstanceOf(CommitOutcomeUnknownException.class);
+
+        assertNothingPosted(reference, source, 1_000, destination, 0, head);
+        assertThat(fixtures.claimRows(key)).as("outcome unknown: the claim stays for replay or takeover").isEqualTo(1);
+    }
+
+    @Test
+    @Tag("FR-1.7")
+    void aMissingFundingAccountIsAStored404WithNoLedgerWrites() {
+        UUID wallet = fixtures.newWallet("USD");
+        UUID funding = fixtures.fundingAccount("USD");
+        long head = fixtures.headSequence();
+        long fundingBalance = fixtures.balance(funding);
+        IdempotencyKey key = newKey();
+        String reference = reference();
+        PostingTestDatabase.ownerExecute("DELETE FROM funding_accounts WHERE currency = 'USD'");
+        try {
+            PostingResult result = fixtures.deposit(key, wallet, 500, reference);
+
+            assertThat(status(result)).isEqualTo(404);
+            assertThat(body(result)).contains("FUNDING_ACCOUNT_NOT_FOUND");
+            assertReplays(fixtures.deposit(key, wallet, 500, reference), response(result));
+            assertThat(fixtures.transactionsWithReference(reference)).isZero();
+            assertThat(fixtures.balance(wallet)).isZero();
+            assertThat(fixtures.balance(funding)).isEqualTo(fundingBalance);
+            assertThat(fixtures.headSequence()).isEqualTo(head);
+        } finally {
+            PostingTestDatabase.ownerExecute("INSERT INTO funding_accounts (account_id, currency) VALUES ('"
+                    + funding + "', 'USD')");
+        }
+    }
+
     // ---- helpers -------------------------------------------------------------------------------------
 
     /** A same-key replay of exactly the stored status, body bytes and Location (FR-2.4). */
@@ -429,6 +496,17 @@ class PostingServiceIntegrationTest {
         assertThat(attempts).hasValue(2);
         assertThat(fixtures.transactionsWithReference(reference)).isEqualTo(1);
         assertThat(fixtures.balance(source)).isEqualTo(700);
+    }
+
+    /** Makes COMMIT itself fail, after the posting body finished, as PostgreSQL or the network would. */
+    private void failEveryCommitWith(SQLException error) {
+        hooks.setAfterBalanceUpdate(() -> TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void beforeCommit(boolean readOnly) {
+                        throw new DataAccessResourceFailureException("commit failed", error);
+                    }
+                }));
     }
 
     private void assertNothingPosted(String reference, UUID source, long sourceBalance, UUID destination,

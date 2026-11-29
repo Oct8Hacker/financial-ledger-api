@@ -43,6 +43,7 @@ public sealed interface PostingOutcome {
     /** Business rejections, with the status the SRS gives each one. */
     enum Rejection {
         WALLET_NOT_FOUND(404),
+        FUNDING_ACCOUNT_NOT_FOUND(404),
         TRANSFER_NOT_FOUND(404),
         INSUFFICIENT_FUNDS(422),
         CURRENCY_MISMATCH(422),

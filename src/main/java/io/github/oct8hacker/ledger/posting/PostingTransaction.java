@@ -94,10 +94,20 @@ class PostingTransaction {
         if (currency.isEmpty()) {
             return new BusinessRejection(Rejection.WALLET_NOT_FOUND);
         }
-        UUID funding = repository.fundingAccount(currency.get());
+        // A missing funding account is a stored 404 like a missing wallet (ADR-003 §4 step 5).
+        Optional<UUID> fundingId = repository.fundingAccount(currency.get());
+        if (fundingId.isEmpty()) {
+            return new BusinessRejection(Rejection.FUNDING_ACCOUNT_NOT_FOUND);
+        }
+        UUID funding = fundingId.get();
         Map<UUID, LockedAccount> locked = repository.lockAccounts(accounts(funding, deposit.walletId()));
         if (!isWallet(locked.get(deposit.walletId()))) {
             return new BusinessRejection(Rejection.WALLET_NOT_FOUND);
+        }
+        LockedAccount fundingRow = locked.get(funding);
+        if (fundingRow == null || !"funding".equals(fundingRow.type())
+                || !fundingRow.currency().equals(currency.get())) {
+            return new BusinessRejection(Rejection.FUNDING_ACCOUNT_NOT_FOUND);
         }
         lockHead();
         Optional<PostingOutcome> existing = existingReference(deposit.referenceId(), fingerprint);

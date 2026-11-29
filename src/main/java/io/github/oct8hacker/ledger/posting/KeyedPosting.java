@@ -17,7 +17,10 @@ import org.springframework.stereotype.Service;
  *   <li>on {@link ClaimLostException}, nothing committed and the key belongs to someone else: claim again
  *       with the same budget, which answers replay, 409, 422 or 503, or a fresh claim to post with;</li>
  *   <li>on any other error after a known rollback, release the claim once, then rethrow (503 or 500);</li>
- *   <li>on an error during COMMIT, keep the claim and throw {@link CommitOutcomeUnknownException} (503).</li>
+ *   <li>on an error during COMMIT: if PostgreSQL answered with an SQLState (for example {@code 40001}), the
+ *       transaction definitely rolled back, so release the claim as above; only a lost connection or a missing
+ *       answer leaves the outcome unknown, so keep the claim and throw {@link CommitOutcomeUnknownException}
+ *       (503).</li>
  * </ol>
  */
 @Service
@@ -50,13 +53,31 @@ public class KeyedPosting {
                     // Rolled back and no longer ours: no release, same budget (ADR-003 §4 step 4).
                     continue;
                 }
-                if (attempt.commitOutcomeUnknown()) {
+                if (attempt.commitOutcomeUnknown() && !serverConfirmedRollback(ex)) {
                     throw new CommitOutcomeUnknownException(ex);
                 }
                 claims.release(claim);
                 throw ex;
             }
         }
+    }
+
+    /**
+     * True when PostgreSQL itself reported the failure with an SQLState, so it rolled the transaction back.
+     * A connection exception (class {@code 08}) or an operator or crash shutdown ({@code 57P01} to
+     * {@code 57P03}) means the COMMIT acknowledgement may have been lost: the outcome is unknown.
+     */
+    static boolean serverConfirmedRollback(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql && sql.getSQLState() != null) {
+                String state = sql.getSQLState();
+                return !state.startsWith("08") && !state.startsWith("57P");
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
     }
 
     private static boolean isClaimLost(Throwable error) {
