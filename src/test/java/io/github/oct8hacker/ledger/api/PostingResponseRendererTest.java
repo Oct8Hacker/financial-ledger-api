@@ -40,8 +40,9 @@ class PostingResponseRendererTest {
     private static final UUID TRANSACTION_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
     private static final UUID DEBIT_ACCOUNT = UUID.fromString("550e8400-e29b-41d4-a716-446655440001");
     private static final UUID CREDIT_ACCOUNT = UUID.fromString("550e8400-e29b-41d4-a716-446655440002");
+    private static final String EXPECTED_CREATED_AT = "2026-11-29T04:23:05.123000Z";
     private static final TransactionValues TRANSACTION =
-            new TransactionValues(TRANSACTION_ID, "Order_01", Instant.parse("2026-11-29T04:23:05.123456Z"), "INR");
+            new TransactionValues(TRANSACTION_ID, "Order_01", Instant.parse("2026-11-29T04:23:05.123Z"), "INR");
     private static final CreditEntry CREDIT = new CreditEntry(CREDIT_ACCOUNT, 3_000_000_000L);
 
     @Autowired
@@ -96,7 +97,7 @@ class PostingResponseRendererTest {
         assertThat(body.path("id").asText()).isEqualTo(TRANSACTION_ID.toString());
         assertThat(body.path("type").asText()).isEqualTo(type);
         assertThat(body.path("reference_id").asText()).isEqualTo("Order_01");
-        assertThat(body.path("created_at").asText()).isEqualTo("2026-11-29T04:23:05.123456Z");
+        assertThat(body.path("created_at").asText()).isEqualTo(EXPECTED_CREATED_AT);
         assertThat(body.path("currency").asText()).isEqualTo("INR");
         assertThat(body.path("amount").isIntegralNumber()).isTrue();
         assertThat(body.path("amount").longValue()).isEqualTo(3_000_000_000L);
@@ -116,6 +117,7 @@ class PostingResponseRendererTest {
                 .andExpect(status().is(expectedStatus))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(content().bytes(response.body()))
+                .andExpect(jsonPath("$.created_at").value(EXPECTED_CREATED_AT))
                 .andExpect(locationHeader);
     }
 

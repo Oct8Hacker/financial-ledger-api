@@ -3,6 +3,8 @@ package io.github.oct8hacker.ledger.api;
 import io.github.oct8hacker.ledger.idempotency.StoredResponse;
 import java.net.URI;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -12,6 +14,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 @Component
 public class PostingResponseRenderer {
+    private static final DateTimeFormatter UTC_MICROS = new DateTimeFormatterBuilder().appendInstant(6).toFormatter();
+
     private final JsonMapper json;
 
     public PostingResponseRenderer(JsonMapper json) {
@@ -38,7 +42,7 @@ public class PostingResponseRenderer {
                 .put("id", transaction.id().toString())
                 .put("type", type)
                 .put("reference_id", transaction.referenceId())
-                .put("created_at", transaction.createdAt().toString())
+                .put("created_at", UTC_MICROS.format(transaction.createdAt()))
                 .put("currency", transaction.currency())
                 .put("amount", credit.amount());
     }
