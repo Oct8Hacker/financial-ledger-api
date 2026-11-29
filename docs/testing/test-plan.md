@@ -29,7 +29,7 @@ Run against the packaged API and its disposable database. Save the request outco
 
 ## Requirement tags and evidence
 
-Use JUnit `@Tag("FR-…")`, `@Tag("TQ-…")` or the applicable SRS ID. Put the tag on the method for an individual assertion. Use a class tag when every test in the class covers that requirement. In the traceability matrix, link the requirement, issue, PR, test class or method, skill and brain note as specified in SRS §7.3 (SE-5). Link the CI run that exercised the test. Record an absent implementation as planned.
+Use JUnit `@Tag("FR-…")`, `@Tag("TQ-…")` or the applicable SRS ID. Put the tag on the method for an individual assertion. Use a class tag when every test in the class covers that requirement. In the [traceability matrix](../traceability-matrix.md), link the requirement, issue, PR, test class or method, skill and brain note as specified in SRS §7.3 (SE-5). Link the CI run that exercised the test. Record an absent implementation as planned.
 
 The [CI workflow](../../.github/workflows/ci.yml) publishes `java-test-results` from Maven Surefire and `validator-test-results` from pytest. Download them under **Artifacts** in the Actions run. A failing test still fails the job and its generated report is uploaded when the run continues. A failure before reports are generated leaves the job log as evidence. Check the discussion and matching commit on the PR before treating a result as current.
 
