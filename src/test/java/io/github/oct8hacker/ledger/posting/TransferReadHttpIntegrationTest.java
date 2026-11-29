@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -156,14 +158,27 @@ class TransferReadHttpIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"PUT", "PATCH", "DELETE"})
     @Tag("FR-4.2")
+    @Tag("IF-10")
     void transfersAndLedgerEntriesCannotBeChangedOrDeleted(String method) throws Exception {
         Created created = newTransfer(125);
         UUID wallet = UUID.fromString(created.body().path("source_wallet_id").asText());
-        for (String path : new String[]{"/v1/transfers", created.location(),
-            created.location() + "/reversals", "/v1/wallets/" + wallet + "/transactions"}) {
-            mvc.perform(request(HttpMethod.valueOf(method), path))
-                    .andExpect(status().isMethodNotAllowed())
-                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        String[][] routes = {
+            {"/v1/transfers", "GET", "POST"},
+            {created.location(), "GET"},
+            {created.location() + "/reversals", "POST"},
+            {"/v1/wallets/" + wallet + "/transactions", "GET"}
+        };
+        for (String[] route : routes) {
+            String allow = problem(mvc.perform(request(HttpMethod.valueOf(method), route[0])), 405,
+                    "method-not-allowed")
+                    .andExpect(jsonPath("$.status").value(405))
+                    .andExpect(jsonPath("$.title").value("Method not allowed"))
+                    .andExpect(jsonPath("$.detail").value("This route does not support " + method + "."))
+                    .andReturn().getResponse().getHeader(HttpHeaders.ALLOW);
+            assertThat(allow).as("Allow on %s", route[0]).isNotNull();
+            List<String> allowed = Arrays.stream(allow.split(",")).map(String::trim).toList();
+            assertThat(allowed).as("Allow on %s", route[0]).contains(Arrays.copyOfRange(route, 1, route.length))
+                    .doesNotContain("PUT", "PATCH", "DELETE");
         }
     }
 
