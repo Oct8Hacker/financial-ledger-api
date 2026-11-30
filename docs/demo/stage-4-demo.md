@@ -1,6 +1,6 @@
 # Stage 4 live demo runbook
 
-This runbook demonstrates FR-1 to FR-5 live against a disposable ledger, followed by the product workflow, `local-check` and a brain query (SRS §7.1, Stage 4). Every command below was rehearsed on Windows 11 with PowerShell 7, Docker Desktop and JDK 25 against `main` at `6c91908`. All 29 checks passed, and cleanup left no container, JVM or key behind. The [isolation checks](#isolation-checks) cover inherited settings, pre-existing resources and remote Docker engines.
+This runbook demonstrates FR-1 to FR-5 live against a disposable ledger, followed by the product workflow, `local-check` and a brain query (SRS §7.1, Stage 4). Every command below was rehearsed on Windows 11 with PowerShell 7, Docker Desktop and JDK 25 against `main` at `6c91908`. All 28 checks passed, and cleanup left no container, JVM or key behind. The [isolation checks](#isolation-checks) cover inherited settings, pre-existing resources, remote Docker engines, an unreachable engine at teardown and two starts racing.
 
 ## Running order
 
@@ -161,7 +161,7 @@ If something goes wrong mid-demo, run `stop-demo.ps1`, then `. .\scripts\demo\st
 
 ## Isolation checks
 
-These cases were added after OmAghera's #68 review, and rerun with the scripts in this folder on Windows 11 with PowerShell 7.7. The baseline is the first version of the scripts, `68ec8b5`.
+These cases were added after OmAghera's two #68 reviews, and rerun with the scripts in this folder on Windows 11 with PowerShell 7.7. The baseline is the first version of the scripts, `68ec8b5`.
 
 | Case | Setup | Result | Baseline |
 |---|---|---|---|
@@ -169,5 +169,9 @@ These cases were added after OmAghera's #68 review, and rerun with the scripts i
 | D2 Pre-existing resources | A listener on 8080 whose command line contains `financial-ledger-api`, plus a running container named `ledger-demo-db` | Pass: start refused the port and created nothing; stop found no state and left both running | Fail: stop removed the pre-existing `ledger-demo-db` container |
 | D3 Stale state | Edit `state.json` to name another live process | Pass: stop left that process running and kept `.local\demo` | Not run |
 | D4 Remote Docker | `DOCKER_HOST=tcp://192.0.2.1:2375` | Pass: refused before creating `.local\demo` or any container | Not run |
+| E1 Unreachable engine at teardown | Point the recorded Docker endpoint at a pipe that doesn't exist, then stop | Pass: stop reported that Docker could not confirm the container, kept the container and `state.json`; a retry with the engine back removed both | Not run |
+| E2 Container already gone | Remove the demo container by hand, then stop | Pass: Docker confirmed "No such object", and stop removed the state | Not run |
+| E3 Existing state | A `state.json` is already present | Pass: start refused, left the file byte for byte and created no container | Not run |
+| E4 Two starts racing | Two starts in parallel, on ports 8080/5433 and 8081/5434 | Pass: exactly one won, `state.json` names the winner's port and process, the loser created nothing and left the winner alone, and one stop removed everything | Not run |
 
-After each case, no demo container, no listener on 8080 and no `.local\demo` remained, apart from D3's deliberately kept state, which was then cleaned up. The full rehearsal also passed again: 29 of 29 checks, no `LEDGER_*` variable or key in the session environment, and no key in the API log.
+After each case, no demo container, no listener on 8080 and no `.local\demo` remained, apart from D3's deliberately kept state, which was then cleaned up. The full rehearsal also passed again: 28 of 28 checks, no `LEDGER_*` variable or key in the session environment, and no key in the API log. In E4 the winning start's PowerShell exited while its JVM kept running, and nothing waited on it: the API is started without inheriting the caller's console or pipes.

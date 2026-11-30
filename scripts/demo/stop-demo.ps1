@@ -43,17 +43,24 @@ if ($record.api_pid) {
 }
 
 if ($record.container_id) {
-    $inspect = docker --host $record.docker_host inspect --format '{{.Id}}' $record.container_id 2>$null
-    if ($LASTEXITCODE -eq 0 -and $inspect -eq $record.container_id) {
-        docker --host $record.docker_host rm -f -v $record.container_id *> $null
-        if ($LASTEXITCODE -eq 0) {
+    $short = $record.container_id.Substring(0, 12)
+    # Only Docker's own "no such object" answer proves the container is gone. Any other failure
+    # (engine stopped, pipe unavailable, access denied) keeps the state so a later stop can retry.
+    $inspect = (docker --host $record.docker_host inspect --format '{{.Id}}' $record.container_id 2>&1 | Out-String).Trim()
+    $inspectOk = $LASTEXITCODE -eq 0
+    if ($inspectOk -and $inspect -eq $record.container_id) {
+        $removal = (docker --host $record.docker_host rm -f -v $record.container_id 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -or $removal -match 'No such container') {
             Write-Host 'Removed the demo PostgreSQL container and its volume.'
         } else {
-            Write-Warning "Could not remove container $($record.container_id.Substring(0, 12))."
+            Write-Warning "Could not remove container $short; Docker said: $($removal -split "`n" | Select-Object -First 1)"
             $kept += 'container'
         }
-    } else {
+    } elseif (-not $inspectOk -and $inspect -match 'No such (object|container)') {
         Write-Host 'The demo container was already gone.'
+    } else {
+        Write-Warning "Docker could not confirm whether container $short still exists; Docker said: $($inspect -split "`n" | Select-Object -First 1)"
+        $kept += 'container'
     }
 }
 

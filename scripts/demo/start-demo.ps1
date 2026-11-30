@@ -61,9 +61,6 @@ function Invoke-Docker { docker --host $dockerHost @args }
 if (-not (Test-Path $jar)) {
     throw "No packaged API at $jar. Build it first: .\mvnw.cmd -B -DskipTests package"
 }
-if (Test-Path $state) {
-    throw "Demo state already exists in $state. Run .\scripts\demo\stop-demo.ps1 first."
-}
 foreach ($p in $Port, $DbPort) {
     if (Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue) {
         throw "Port $p is already in use. Nothing was started. Stop whatever is listening there, or pass -Port / -DbPort."
@@ -84,8 +81,18 @@ if (-not $javaHome -or -not (Test-Path $javaExe)) { throw 'Could not locate the 
 
 $record = [ordered]@{ docker_host = $dockerHost; container_id = $null; api_pid = $null; api_start_utc = $null;
     api_port = $Port }
+$stateFile = Join-Path $state 'state.json'
+
+# Claim the demo state exclusively. Creating state.json with CreateNew is atomic, so of two starts
+# racing here exactly one wins. The other stops without touching the winner's folder or record.
 New-Item -ItemType Directory -Force (Join-Path $state 'checkpoints') | Out-Null
-function Save-DemoState { $record | ConvertTo-Json | Set-Content -Path (Join-Path $state 'state.json') -Encoding utf8 }
+try {
+    $claim = [IO.File]::Open($stateFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    $claim.Dispose()
+} catch [IO.IOException] {
+    throw "Demo state already exists in $stateFile (an earlier demo, or another start in progress). Nothing was started. Run .\scripts\demo\stop-demo.ps1 once that demo is done."
+}
+function Save-DemoState { $record | ConvertTo-Json | Set-Content -Path $stateFile -Encoding utf8 }
 Save-DemoState
 
 try {
@@ -109,28 +116,39 @@ try {
 
     # Throwaway keys for this demo only: kept in this session, never printed or exported.
     $adminKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-    $api = New-CleanStartInfo $javaExe @('-jar', $jar, '--server.address=127.0.0.1', "--server.port=$Port",
+    $demoEnvironment = [ordered]@{
+        DB_URL = "jdbc:postgresql://127.0.0.1:$DbPort/ledger"
+        DB_USERNAME = 'ledger'
+        DB_PASSWORD = 'ledger_local_only'
+        DB_APP_USERNAME = 'ledger_app'
+        DB_APP_PASSWORD = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
+        LEDGER_HMAC_KEY = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+        LEDGER_ADMIN_KEY = $adminKey
+        LEDGER_CHECKPOINT_DIR = Join-Path $state 'checkpoints'
+    }
+    $arguments = @('-jar', "`"$jar`"", '--server.address=127.0.0.1', "--server.port=$Port",
         '--logging.file.name=api.log', '--logging.pattern.console=', '--spring.main.banner-mode=off')
-    $api.WorkingDirectory = $state
-    $api.CreateNoWindow = $true
-    # Own pipes, drained below, so the JVM never holds this console's or a caller's output handles.
-    $api.RedirectStandardInput = $true
-    $api.RedirectStandardOutput = $true
-    $api.RedirectStandardError = $true
-    $api.Environment['DB_URL'] = "jdbc:postgresql://127.0.0.1:$DbPort/ledger"
-    $api.Environment['DB_USERNAME'] = 'ledger'
-    $api.Environment['DB_PASSWORD'] = 'ledger_local_only'
-    $api.Environment['DB_APP_USERNAME'] = 'ledger_app'
-    $api.Environment['DB_APP_PASSWORD'] = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
-    $api.Environment['LEDGER_HMAC_KEY'] = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-    $api.Environment['LEDGER_ADMIN_KEY'] = $adminKey
-    $api.Environment['LEDGER_CHECKPOINT_DIR'] = Join-Path $state 'checkpoints'
 
     Write-Host "Starting the API on 127.0.0.1:$Port (log: .local\demo\api.log)..."
-    $process = [Diagnostics.Process]::Start($api)
-    $process.BeginOutputReadLine()
-    $process.BeginErrorReadLine()
-    $global:LedgerDemoProcess = $process
+    # Start-Process without redirection uses ShellExecute, which passes the JVM no handles, so it never
+    # holds this console or a caller's pipe open. It does pass this process's environment, so for the
+    # launch only, every inherited override is removed and the demo's settings are set; the original
+    # values are restored straight after, and the demo values never stay in the session.
+    $saved = @{}
+    foreach ($name in @([Environment]::GetEnvironmentVariables().Keys)) {
+        if (Test-InheritedOverride $name) {
+            $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, [NullString]::Value)
+        }
+    }
+    try {
+        foreach ($name in $demoEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $demoEnvironment[$name]) }
+        $process = Start-Process -FilePath $javaExe -ArgumentList $arguments -WorkingDirectory $state `
+            -WindowStyle Hidden -PassThru
+    } finally {
+        foreach ($name in $demoEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, [NullString]::Value) }
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    }
     $record.api_pid = $process.Id
     $record.api_start_utc = $process.StartTime.ToUniversalTime().ToString('o')
     Save-DemoState
