@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (`v1.0`)
+## v1.0 (2026-11-30)
 
 - Added the Stage 4 review and demonstration record. [Stage 4 review](brain/projects/stage-4-review.md) · [#66](https://github.com/Oct8Hacker/financial-ledger-api/pull/66)
 - Added ADR links to the traceability matrix and the FR-5 walkthrough from the brain note through the hash chain, reconciliation, and integration tests. [Traceability matrix](docs/traceability-matrix.md) · [FR-5 walkthrough](docs/fr-5-walkthrough.md) · [#66](https://github.com/Oct8Hacker/financial-ledger-api/pull/66)
@@ -10,6 +10,7 @@
 
 ### Known gaps
 
+- The live Stage 4 presentation results are recorded after this release, in the [Stage 4 review](brain/projects/stage-4-review.md#live-presentation-record). The application code is unchanged since `v0.3`; this release adds the Stage 4 records, walkthroughs and demo tooling.
 - NFR-1 still misses its p95 target of under 200 ms in the recorded ten-client runs (323.917 ms and 331.476 ms). Taneesh-Bhojawala owns the investigation, starting with the shared chain-head lock. [Load evidence](docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
 
 ## v0.3 (2026-11-30)
