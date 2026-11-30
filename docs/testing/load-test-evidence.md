@@ -47,11 +47,17 @@ The runner returns exit code 1 when a measured target fails. Both workloads are 
 
 ## NFR-1 diagnostic follow-up
 
-Taneesh-Bhojawala reported a separate diagnostic run with **177 ms p95**, below the 200 ms target for that run. Every one of the **27 samples with active database work** showed at least one transfer waiting for the shared chain-head lock. As many as **eight transfers** were waiting at once.
+Taneesh-Bhojawala ran the diagnostic on 30 November 2026 (IST) against [`6c91908`, the `v0.3` revision](https://github.com/Oct8Hacker/financial-ledger-api/tree/6c91908b141cdc6e43738ec8b9c52603cea72bbd). The laptop ran Windows 11 build 26300 on a Ryzen 7 8845HS with 16 logical CPUs and 15.3 GiB RAM, with Temurin JDK 21.0.12.1, Docker 29.9.3, and a fresh PostgreSQL 18.7 container.
 
-[ADR-004](../adr/ADR-004-tamper-evidence.md) records that postings on different wallets still share the chain head and hold its lock through commit. The samples show that this lock is a likely contributor to queueing. The share of the 323.917 ms and 331.476 ms p95 attributable to lock waits in the earlier runs remains unmeasured.
+Ten clients each sent 100 transfers of 100 minor units using ten separate INR wallet pairs, for 1,000 timed requests. All 1,000 returned HTTP 201, final balances matched, and reconciliation passed. HTTP latency was **177.1998 ms p95** and **314.1568 ms maximum**.
 
-The [annotated `v0.3` tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3) records NFR-1 as a known gap. Keep the under-200 ms p95 target and both measured misses in the release record. Taneesh-Bhojawala owns the Stage 4 investigation. The next measurement is how much time transfers spend waiting for and holding the lock during repeated ten-client runs.
+During the workload, a separate worker queried PostgreSQL’s `pg_stat_activity` for active application sessions waiting on a lock during the chain-head `SELECT ... FOR UPDATE`. It waited 150 ms after each query, so the sampling interval also included `psql` execution time. There were 28 snapshots. All 27 snapshots with active database work showed a chain-head lock wait, with up to eight sessions waiting at once.
+
+The original JSON contains aggregate counts and timings. Individual request timings and timestamped lock snapshots are unavailable. [Original diagnostic output](evidence/nfr1-lock-diagnostic.json)
+
+[ADR-004](../adr/ADR-004-tamper-evidence.md) records that postings on different wallets still share the chain head and hold its lock through commit. The samples identify where requests queued. The contribution of lock waits to the earlier 323.917 ms and 331.476 ms p95 measurements remains unmeasured.
+
+The diagnostic run met the target once. The [annotated `v0.3` tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3) records NFR-1 as a known gap. The under-200 ms p95 target and both recorded misses remain in the release record. Taneesh-Bhojawala owns the Stage 4 investigation. The next measurement is how much time transfers spend waiting for and holding the lock during repeated ten-client runs.
 
 ## TBD-12 idempotency lease
 

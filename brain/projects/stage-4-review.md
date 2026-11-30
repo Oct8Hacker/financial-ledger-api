@@ -24,11 +24,11 @@ This draft records the rehearsal evidence and the remaining work for the final t
 ## What did not work
 
 - Taneesh-Bhojawala’s two NFR-1 workloads each completed 1,000 transfers with ten clients and passed reconciliation. The measured p95 values were 323.917 ms and 331.476 ms against the under-200 ms target. The `v0.3` tag records the miss as a known gap. [Load evidence](../../docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads) · [v0.3 tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3)
-- Taneesh-Bhojawala’s separate diagnostic run came in at 177 ms p95. Transfers were waiting for the chain-head lock in all 27 samples with active database work, with up to eight waiting at once. This identifies a likely source of queueing. The tested commit, machine, workload counts, sampling method and interval, and raw output for this diagnostic run are pending. It shows observed queueing. The two recorded load runs still establish the release gap. [Diagnostic evidence](../../docs/testing/load-test-evidence.md#nfr-1-diagnostic-follow-up)
+- On `v0.3`, Taneesh-Bhojawala’s 1,000-transfer diagnostic run reached 177.1998 ms p95. All 27 snapshots with active database work showed chain-head lock waits, with up to eight sessions waiting. The run met the target once. The lock’s contribution to the two recorded misses remains unmeasured. [Diagnostic evidence and original output](../../docs/testing/load-test-evidence.md#nfr-1-diagnostic-follow-up)
 
 ## What we will change after Stage 4
 
-- Taneesh-Bhojawala owns the Stage 4 investigation. Record the diagnostic run conditions and raw output when available. Compare chain-head lock wait and hold times with client p95 across repeated ten-client runs before deciding on a fix or a change to the SRS target. [Release follow-up](https://github.com/Oct8Hacker/financial-ledger-api/pull/65) · [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
+- Taneesh-Bhojawala owns the Stage 4 investigation. Compare chain-head lock wait and hold times with client p95 across repeated ten-client runs before deciding on a fix or a change to the SRS target. [Release follow-up](https://github.com/Oct8Hacker/financial-ledger-api/pull/65) · [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
 - Keep the [traceability matrix](../../docs/traceability-matrix.md), walkthrough, and test-run links aligned when the code or acceptance criteria change.
 
 ## Skill evaluation results (TQ-7)

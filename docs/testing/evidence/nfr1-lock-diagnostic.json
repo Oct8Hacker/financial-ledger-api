@@ -1,0 +1,14 @@
+{
+  "requests": 1000,
+  "statuses": {
+    "201": 1000
+  },
+  "p95_ms": 177.1998,
+  "max_ms": 314.1568,
+  "samples": 28,
+  "samples_with_active_database_work": 27,
+  "samples_with_chain_head_wait": 27,
+  "lock_wait_session_observations": 177,
+  "chain_head_lock_wait_session_observations": 177,
+  "maximum_simultaneous_chain_head_waiters": 8
+}
