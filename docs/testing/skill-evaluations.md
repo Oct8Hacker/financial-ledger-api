@@ -1,6 +1,6 @@
 # Skill evaluations (TQ-7)
 
-Evaluator: OmAghera with Codex. Date: 2026-11-25. Scope: P4 brain-skill workflows on this documentation branch. Human review remains pending.
+Evaluator: OmAghera with Codex. Date: 2026-11-25. Scope: P4 brain-skill workflows on this documentation branch. Reviewed by coDEmaVEriCK06 and merged in [PR #33](https://github.com/Oct8Hacker/financial-ledger-api/pull/33).
 
 These are observed workflow checks for the cases below. They do not establish coverage of every possible skill input. Application tests listed in ADR-004 remain planned.
 
@@ -42,7 +42,7 @@ OmAghera with Codex repeated the three workflows against the Stage 2 closeout ma
 
 ## Stage 3 brain-workflow rerun (2026-11-29)
 
-OmAghera with Codex repeated the workflows on the Stage 3 closeout branch. Each result applies to the case described below. Human review is pending in [PR #61](https://github.com/Oct8Hacker/financial-ledger-api/pull/61).
+OmAghera with Codex repeated the workflows on the Stage 3 closeout branch. Each result applies to the case described below. Reviewed by Oct8Hacker and merged in [PR #61](https://github.com/Oct8Hacker/financial-ledger-api/pull/61).
 
 | Case | Expected | Observed | Result |
 |---|---|---|---|
@@ -53,7 +53,7 @@ OmAghera with Codex repeated the workflows on the Stage 3 closeout branch. Each 
 
 ## local-check (Stage 2, SK-2)
 
-Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-26/27 (rerun after OmAghera's reviews of PR #39; L1-L12 from 2026-11-26, L13 added on 2026-11-27 after the JVM-options fix, with L4, L5, L5b and L11 rechecked on that version). Machine: Windows 11, Git Bash, JDK 25 (building for Java 21), Docker Desktop 29.7.2, PostgreSQL 18.7 container. Script: `skills/local-check/scripts/local-check.sh` on branch `feat/local-check`. Human review remains pending.
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-26/27 (rerun after OmAghera's reviews of PR #39; L1-L12 from 2026-11-26, L13 added on 2026-11-27 after the JVM-options fix, with L4, L5, L5b and L11 rechecked on that version). Machine: Windows 11, Git Bash, JDK 25 (building for Java 21), Docker Desktop 29.7.2, PostgreSQL 18.7 container. Script: `skills/local-check/scripts/local-check.sh` on branch `feat/local-check`. Reviewed by OmAghera and merged in [PR #39](https://github.com/Oct8Hacker/financial-ledger-api/pull/39).
 
 Port 8080 is used by another container on this machine, so runs use `--port 8081` (except L4, which tests exactly that). "Owned JVMs" counts `java.exe` processes carrying this run's `-Dlocalcheck.run=` marker. Each setup change was undone after its case. Interruptions were sent as SIGTERM from the test harness; Ctrl-C (SIGINT) uses the same handler.
 

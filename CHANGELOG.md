@@ -1,9 +1,16 @@
 # Changelog
 
-## Unreleased
+## Unreleased (`v1.0`)
 
-- Added the Stage 4 review and demonstration record. [Stage 4 review](brain/projects/stage-4-review.md)
-- Added ADR links to the traceability matrix and the FR-5 walkthrough from the brain note through the hash chain, reconciliation, and integration tests. [Traceability matrix](docs/traceability-matrix.md) · [FR-5 walkthrough](docs/fr-5-walkthrough.md)
+- Added the Stage 4 review and demonstration record. [Stage 4 review](brain/projects/stage-4-review.md) · [#66](https://github.com/Oct8Hacker/financial-ledger-api/pull/66)
+- Added ADR links to the traceability matrix and the FR-5 walkthrough from the brain note through the hash chain, reconciliation, and integration tests. [Traceability matrix](docs/traceability-matrix.md) · [FR-5 walkthrough](docs/fr-5-walkthrough.md) · [#66](https://github.com/Oct8Hacker/financial-ledger-api/pull/66)
+- Added the live demo runbook for FR-1 to FR-5, the skills and the walkthroughs, with start and stop scripts for a disposable demo ledger. The scripts accept only a local Docker engine, give the API an explicitly built environment, record what they create and remove only that, and lock the record during startup. Added the FR-3 walkthrough from the locking notes through ADR-002, the posting code and the concurrency tests. [Demo runbook](docs/demo/stage-4-demo.md) · [FR-3 walkthrough](docs/demo/fr-3-traceability.md) · [#68](https://github.com/Oct8Hacker/financial-ledger-api/pull/68)
+- Recorded the Stage 4 skill evaluations, including the Windows `simulate-transfer` rerun. [Skill evaluations](docs/testing/skill-evaluations.md) · [#67](https://github.com/Oct8Hacker/financial-ledger-api/pull/67)
+- Recorded the `v0.3` release date, the NFR-1 disposition and owner, and the lock diagnostic with its original output. [Load evidence](docs/testing/load-test-evidence.md#nfr-1-diagnostic-follow-up) · [#65](https://github.com/Oct8Hacker/financial-ledger-api/pull/65)
+
+### Known gaps
+
+- NFR-1 still misses its p95 target of under 200 ms in the recorded ten-client runs (323.917 ms and 331.476 ms). Taneesh-Bhojawala owns the investigation, starting with the shared chain-head lock. [Load evidence](docs/testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads)
 
 ## v0.3 (2026-11-30)
 
