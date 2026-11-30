@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added the Stage 4 review and demonstration record. [Stage 4 review](brain/projects/stage-4-review.md)
+- Added ADR links to the traceability matrix and the FR-5 walkthrough from the brain note through the hash chain, reconciliation, and integration tests. [Traceability matrix](docs/traceability-matrix.md) · [FR-5 walkthrough](docs/fr-5-walkthrough.md)
+
 ## v0.3 (2026-11-30)
 
 ### Ledger and API
