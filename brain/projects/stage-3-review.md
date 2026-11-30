@@ -58,7 +58,7 @@ This draft follows the Stage 3 criteria in [[sdlc-workflow-requirements]] and re
 
 ## Follow-ups
 
-- NFR-1: Taneesh-Bhojawala will measure time waiting for and holding the chain-head lock in repeated ten-client runs before the team decides on a fix or a change to the target. The 177 ms diagnostic run found queueing at the lock. Its contribution to the two earlier misses remains unmeasured. [Diagnostic findings](../../docs/testing/load-test-evidence.md#nfr-1-diagnostic-follow-up)
+- NFR-1: Taneesh-Bhojawala will measure time waiting for and holding the chain-head lock in repeated ten-client runs before the team decides on a fix or a change to the target. The 177.1998 ms diagnostic run met the target once and found queueing at the lock. Its contribution to the two earlier misses remains unmeasured. [Diagnostic findings](../../docs/testing/load-test-evidence.md#nfr-1-diagnostic-follow-up)
 - TBD-12 still needs direct claim-to-completion timings and takeover measurements. The load results measured client-visible HTTP latency. [Lease evidence](../../docs/testing/load-test-evidence.md#tbd-12-idempotency-lease)
 
 ## Links
