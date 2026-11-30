@@ -1,40 +1,71 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-    Stops the Stage 4 demo ledger started by start-demo.ps1 and removes everything it created.
+    Stops the Stage 4 demo ledger started by start-demo.ps1 and removes only what that run created.
 
 .DESCRIPTION
-    Stops the API listening on the demo port (the real JVM, even when java on PATH is a launcher),
-    removes the ledger-demo-db container and its anonymous volume, deletes .local\demo and clears the
-    demo keys from this session. It touches nothing else: not your docker compose database or volume.
+    Reads .local\demo\state.json, the record start-demo.ps1 writes. It then:
+    - stops the API only if a process with the recorded ID, start time and java executable is
+      still running;
+    - removes the container only by its recorded ID, on the recorded Docker endpoint, together with
+      its anonymous volume;
+    - deletes .local\demo and the session's demo key and helper.
+
+    Without a state file it changes nothing: a ledger, container or listener the demo did not create
+    is never stopped or removed.
 #>
-param([int]$Port = 8080)
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $state = Join-Path $root '.local\demo'
+$stateFile = Join-Path $state 'state.json'
 
-$listeners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
-foreach ($owner in ($listeners.OwningProcess | Sort-Object -Unique)) {
-    $process = Get-Process -Id $owner -ErrorAction SilentlyContinue
-    # Only stop the demo API: a java process started with the demo's working directory.
-    $commandLine = (Get-CimInstance Win32_Process -Filter "ProcessId=$owner").CommandLine
-    if ($process -and $process.ProcessName -eq 'java' -and $commandLine -like '*financial-ledger-api*') {
-        Stop-Process -Id $owner -Force -Confirm:$false
-        Write-Host "Stopped the demo API (process $owner)."
+if (-not (Test-Path $stateFile)) {
+    Write-Host 'No demo state in .local\demo\state.json: nothing to stop. Nothing else was touched.'
+    return
+}
+$record = Get-Content $stateFile -Raw | ConvertFrom-Json
+$kept = @()
+
+if ($record.api_pid) {
+    $process = Get-Process -Id $record.api_pid -ErrorAction SilentlyContinue
+    $sameStart = $process -and
+        $process.StartTime.ToUniversalTime().ToString('o') -eq ([DateTime]$record.api_start_utc).ToUniversalTime().ToString('o')
+    if ($process -and $sameStart -and $process.ProcessName -eq 'java') {
+        Stop-Process -Id $process.Id -Force -Confirm:$false
+        $process.WaitForExit(10000) | Out-Null
+        Write-Host "Stopped the demo API (process $($process.Id))."
     } elseif ($process) {
-        Write-Warning "Port $Port is held by $($process.ProcessName) ($owner), which is not the demo API. Left running."
+        Write-Warning "Process $($record.api_pid) is not the demo API any more (different start time or program). Left running."
+        $kept += 'process'
+    } else {
+        Write-Host 'The demo API had already exited.'
     }
 }
 
-docker rm -f -v ledger-demo-db *> $null
-if ($LASTEXITCODE -eq 0) { Write-Host 'Removed the ledger-demo-db container and its volume.' }
+if ($record.container_id) {
+    $inspect = docker --host $record.docker_host inspect --format '{{.Id}}' $record.container_id 2>$null
+    if ($LASTEXITCODE -eq 0 -and $inspect -eq $record.container_id) {
+        docker --host $record.docker_host rm -f -v $record.container_id *> $null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host 'Removed the demo PostgreSQL container and its volume.'
+        } else {
+            Write-Warning "Could not remove container $($record.container_id.Substring(0, 12))."
+            $kept += 'container'
+        }
+    } else {
+        Write-Host 'The demo container was already gone.'
+    }
+}
 
-if (Test-Path $state) {
+$global:LedgerDemoAdminKey = $null
+Remove-Variable -Name LedgerDemoAdminKey, LedgerDemoProcess -Scope Global -ErrorAction SilentlyContinue
+Remove-Item Function:Invoke-Ledger -ErrorAction SilentlyContinue
+
+if ($kept.Count -eq 0) {
     Start-Sleep -Milliseconds 500
     Remove-Item -Recurse -Force $state -Confirm:$false
     Write-Host 'Removed .local\demo.'
+    Write-Host 'Demo stopped.' -ForegroundColor Green
+} else {
+    Write-Warning "Kept .local\demo because the $($kept -join ' and ') could not be removed safely. Fix that, then run this again."
 }
-
-Remove-Item Env:LEDGER_HMAC_KEY, Env:LEDGER_ADMIN_KEY, Env:LEDGER_CHECKPOINT_DIR, Env:DB_URL -ErrorAction SilentlyContinue
-Remove-Item Function:Invoke-Ledger -ErrorAction SilentlyContinue
-Write-Host 'Demo stopped.' -ForegroundColor Green

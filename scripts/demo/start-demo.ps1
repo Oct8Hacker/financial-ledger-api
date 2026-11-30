@@ -8,11 +8,16 @@
 
         . .\scripts\demo\start-demo.ps1
 
-    It starts PostgreSQL 18 in its own container (ledger-demo-db) on 127.0.0.1:5433 with an
-    anonymous volume, writes a genesis checkpoint to .local\demo\checkpoints, generates throwaway
-    LEDGER_HMAC_KEY and LEDGER_ADMIN_KEY values in this session's environment (never printed), and
-    starts the packaged API on 127.0.0.1:8080. Your normal docker compose database is not touched.
-    Stop everything with .\scripts\demo\stop-demo.ps1.
+    It refuses to start unless Docker points at the local engine, the demo ports are free and no
+    earlier demo state exists. It then starts PostgreSQL 18 in a uniquely named container on
+    127.0.0.1:5433 and writes a genesis checkpoint to .local\demo\checkpoints. It starts the
+    packaged API on 127.0.0.1:8080, with an environment built from scratch: inherited SPRING_*,
+    DB_*, LEDGER_* and JVM option variables are dropped, and only the demo's database, keys and
+    checkpoint folder are passed. The keys are generated for this demo, kept in this session only
+    and never printed or exported.
+
+    It records the container ID, the Docker endpoint and the JVM's process ID and start time in
+    .local\demo\state.json. stop-demo.ps1 removes only what that file names.
 #>
 param(
     [int]$Port = 8080,
@@ -23,58 +28,134 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $jar = Join-Path $root 'target\financial-ledger-api-0.0.1-SNAPSHOT.jar'
 $state = Join-Path $root '.local\demo'
-$container = 'ledger-demo-db'
+
+# Environment variables that can redirect the API's database, migrations, profile or JVM. Spring
+# also accepts dotted and hyphenated spellings, so names are compared after normalizing.
+function Test-InheritedOverride([string]$Name) {
+    $normal = $Name.ToUpperInvariant().Replace('.', '_').Replace('-', '_')
+    return $normal.StartsWith('SPRING_') -or $normal.StartsWith('DB_') -or $normal.StartsWith('LEDGER_') -or
+        $normal.StartsWith('SERVER_') -or $normal.StartsWith('LOGGING_') -or
+        $normal -in 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS', 'CLASSPATH'
+}
+
+# A ProcessStartInfo whose environment is the current one minus every override above.
+function New-CleanStartInfo([string]$FileName, [string[]]$Arguments) {
+    $info = [Diagnostics.ProcessStartInfo]::new($FileName)
+    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    $info.UseShellExecute = $false
+    foreach ($name in @($info.Environment.Keys)) {
+        if (Test-InheritedOverride $name) { $info.Environment.Remove($name) | Out-Null }
+    }
+    return $info
+}
+
+# The Docker endpoint every call is pinned to. Only the local engine is accepted.
+$dockerHost = if ($env:DOCKER_HOST) { $env:DOCKER_HOST } else {
+    (docker context inspect --format '{{.Endpoints.docker.Host}}' 2>$null | Select-Object -First 1)
+}
+if ($dockerHost -notmatch '^(npipe|unix)://') {
+    throw "Docker does not point at the local engine (DOCKER_HOST or the docker context is remote). Nothing was started."
+}
+function Invoke-Docker { docker --host $dockerHost @args }
 
 if (-not (Test-Path $jar)) {
     throw "No packaged API at $jar. Build it first: .\mvnw.cmd -B -DskipTests package"
 }
 if (Test-Path $state) {
-    throw "A demo is already set up in $state. Run .\scripts\demo\stop-demo.ps1 first."
+    throw "Demo state already exists in $state. Run .\scripts\demo\stop-demo.ps1 first."
 }
 foreach ($p in $Port, $DbPort) {
     if (Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue) {
-        throw "Port $p is already in use. Stop whatever is listening there, or pass -Port / -DbPort."
+        throw "Port $p is already in use. Nothing was started. Stop whatever is listening there, or pass -Port / -DbPort."
     }
 }
 
+# The real JVM binary, not a launcher such as Oracle's javapath redirector, so the recorded
+# process ID is the process that listens on the port.
+$probe = New-CleanStartInfo 'java' @('-XshowSettings:properties', '-version')
+$probe.RedirectStandardError = $true
+$probe.RedirectStandardOutput = $true
+$probeProcess = [Diagnostics.Process]::Start($probe)
+$settings = $probeProcess.StandardError.ReadToEnd()
+$probeProcess.WaitForExit()
+$javaHome = [regex]::Match($settings, '(?m)^\s*java\.home = (.+)$').Groups[1].Value.Trim()
+$javaExe = Join-Path $javaHome 'bin\java.exe'
+if (-not $javaHome -or -not (Test-Path $javaExe)) { throw 'Could not locate the Java runtime (java.home).' }
+
+$record = [ordered]@{ docker_host = $dockerHost; container_id = $null; api_pid = $null; api_start_utc = $null;
+    api_port = $Port }
 New-Item -ItemType Directory -Force (Join-Path $state 'checkpoints') | Out-Null
+function Save-DemoState { $record | ConvertTo-Json | Set-Content -Path (Join-Path $state 'state.json') -Encoding utf8 }
+Save-DemoState
 
-Write-Host "Starting PostgreSQL 18 ($container on 127.0.0.1:$DbPort)..."
-docker run -d --rm --name $container -p "127.0.0.1:${DbPort}:5432" `
-    -e POSTGRES_DB=ledger -e POSTGRES_USER=ledger -e POSTGRES_PASSWORD=ledger_local_only postgres:18 | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "docker run failed. Is Docker Desktop running?" }
-$deadline = (Get-Date).AddSeconds(60)
-do {
-    Start-Sleep -Milliseconds 500
-    docker exec $container pg_isready -h 127.0.0.1 -U ledger -d ledger *> $null
-} until ($LASTEXITCODE -eq 0 -or (Get-Date) -gt $deadline)
-if ($LASTEXITCODE -ne 0) { throw "PostgreSQL did not become ready within 60 s." }
+try {
+    $name = "ledger-demo-$([guid]::NewGuid().ToString('N').Substring(0, 12))"
+    Write-Host "Starting PostgreSQL 18 ($name on 127.0.0.1:$DbPort)..."
+    $containerId = Invoke-Docker run -d --rm --name $name -p "127.0.0.1:${DbPort}:5432" `
+        -e POSTGRES_DB=ledger -e POSTGRES_USER=ledger -e POSTGRES_PASSWORD=ledger_local_only postgres:18
+    if ($LASTEXITCODE -ne 0 -or -not $containerId) { throw 'docker run failed. Is Docker Desktop running?' }
+    $record.container_id = ($containerId | Select-Object -Last 1).Trim()
+    Save-DemoState
+    $deadline = (Get-Date).AddSeconds(60)
+    do {
+        Start-Sleep -Milliseconds 500
+        Invoke-Docker exec $record.container_id pg_isready -h 127.0.0.1 -U ledger -d ledger *> $null
+    } until ($LASTEXITCODE -eq 0 -or (Get-Date) -gt $deadline)
+    if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL did not become ready within 60 s.' }
 
-# Genesis checkpoint: exactly the record CheckpointStore.Anchor.encode() writes, with a LF line ending.
-$stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
-[IO.File]::WriteAllText((Join-Path $state 'checkpoints\0000000000.anchor'), "0|null|$('0' * 64)|$stamp`n")
+    # Genesis checkpoint: exactly the record CheckpointStore.Anchor.encode() writes, with a LF line ending.
+    $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+    [IO.File]::WriteAllText((Join-Path $state 'checkpoints\0000000000.anchor'), "0|null|$('0' * 64)|$stamp`n")
 
-# Throwaway keys for this demo only. They live in this session's environment and are never printed.
-$env:LEDGER_HMAC_KEY = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-$env:LEDGER_ADMIN_KEY = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-$env:LEDGER_CHECKPOINT_DIR = Join-Path $state 'checkpoints'
-$env:DB_URL = "jdbc:postgresql://127.0.0.1:$DbPort/ledger"
+    # Throwaway keys for this demo only: kept in this session, never printed or exported.
+    $adminKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    $api = New-CleanStartInfo $javaExe @('-jar', $jar, '--server.address=127.0.0.1', "--server.port=$Port",
+        '--logging.file.name=api.log', '--logging.pattern.console=', '--spring.main.banner-mode=off')
+    $api.WorkingDirectory = $state
+    $api.CreateNoWindow = $true
+    # Own pipes, drained below, so the JVM never holds this console's or a caller's output handles.
+    $api.RedirectStandardInput = $true
+    $api.RedirectStandardOutput = $true
+    $api.RedirectStandardError = $true
+    $api.Environment['DB_URL'] = "jdbc:postgresql://127.0.0.1:$DbPort/ledger"
+    $api.Environment['DB_USERNAME'] = 'ledger'
+    $api.Environment['DB_PASSWORD'] = 'ledger_local_only'
+    $api.Environment['DB_APP_USERNAME'] = 'ledger_app'
+    $api.Environment['DB_APP_PASSWORD'] = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
+    $api.Environment['LEDGER_HMAC_KEY'] = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    $api.Environment['LEDGER_ADMIN_KEY'] = $adminKey
+    $api.Environment['LEDGER_CHECKPOINT_DIR'] = Join-Path $state 'checkpoints'
 
-Write-Host "Starting the API on 127.0.0.1:$Port (log: .local\demo\api.log)..."
-Start-Process java -ArgumentList '-jar', "`"$jar`"", '--server.address=127.0.0.1', "--server.port=$Port" `
-    -WorkingDirectory $state -WindowStyle Hidden `
-    -RedirectStandardOutput (Join-Path $state 'api.log') -RedirectStandardError (Join-Path $state 'api.err')
+    Write-Host "Starting the API on 127.0.0.1:$Port (log: .local\demo\api.log)..."
+    $process = [Diagnostics.Process]::Start($api)
+    $process.BeginOutputReadLine()
+    $process.BeginErrorReadLine()
+    $global:LedgerDemoProcess = $process
+    $record.api_pid = $process.Id
+    $record.api_start_utc = $process.StartTime.ToUniversalTime().ToString('o')
+    Save-DemoState
 
-$global:LedgerBase = "http://127.0.0.1:$Port"
-$deadline = (Get-Date).AddSeconds(90)
-$healthy = $false
-do {
-    Start-Sleep -Seconds 1
-    try {
-        $healthy = (Invoke-WebRequest "$global:LedgerBase/v1/health" -NoProxy -SkipHttpErrorCheck).StatusCode -eq 200
-    } catch { $healthy = $false }
-} until ($healthy -or (Get-Date) -gt $deadline)
-if (-not $healthy) { throw "The API did not become healthy within 90 s. See .local\demo\api.log." }
+    $global:LedgerBase = "http://127.0.0.1:$Port"
+    $deadline = (Get-Date).AddSeconds(90)
+    $healthy = $false
+    do {
+        Start-Sleep -Seconds 1
+        if ($process.HasExited) { throw "The API exited during startup. See .local\demo\api.log." }
+        try {
+            $healthy = (Invoke-WebRequest "$global:LedgerBase/v1/health" -NoProxy -SkipHttpErrorCheck).StatusCode -eq 200
+        } catch { $healthy = $false }
+    } until ($healthy -or (Get-Date) -gt $deadline)
+    if (-not $healthy) { throw "The API did not become healthy within 90 s. See .local\demo\api.log." }
+    $owner = (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue).OwningProcess |
+        Select-Object -Unique
+    if ($owner -ne $process.Id) { throw "Port $Port is not held by the demo API (process $($process.Id))." }
+} catch {
+    Write-Warning "Demo startup failed: $($_.Exception.Message) Cleaning up what this run created."
+    & (Join-Path $PSScriptRoot 'stop-demo.ps1')
+    throw
+}
+
+$global:LedgerDemoAdminKey = $adminKey
 
 <#
 .SYNOPSIS
@@ -94,7 +175,7 @@ function global:Invoke-Ledger {
     )
     $headers = @{}
     if ($Key) { $headers['Idempotency-Key'] = $Key }
-    if ($Admin) { $headers['X-Admin-Key'] = $env:LEDGER_ADMIN_KEY }
+    if ($Admin) { $headers['X-Admin-Key'] = $global:LedgerDemoAdminKey }
     $request = @{ Method = $Method; Uri = "$global:LedgerBase$Path"; Headers = $headers; NoProxy = $true;
         SkipHttpErrorCheck = $true }
     if ($Body) { $request.Body = ($Body | ConvertTo-Json -Compress); $request.ContentType = 'application/json' }
