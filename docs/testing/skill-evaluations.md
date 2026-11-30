@@ -96,7 +96,7 @@ The Windows/JDK 21 evaluation also exercised deliberate build and test failures,
 
 ### Stage 3 update: stable keys and local reconciliation
 
-Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Machine: Windows 11, Git Bash, JDK 25 (building for Java 21), Docker Desktop 29.7.2, PostgreSQL 18.7, in a dedicated Compose project. Change under test: step 3 takes `LEDGER_HMAC_KEY` and `LEDGER_ADMIN_KEY` from the environment or `.env` (read by name, never sourced) and points `LEDGER_CHECKPOINT_DIR` at `.local/checkpoints`; step 4 also calls `GET /v1/reconciliation`, with the admin key sent to curl on stdin. These follow-ups were promised in the #48 and #50 reviews. Human review remains pending.
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Machine: Windows 11, Git Bash, JDK 25 (building for Java 21), Docker Desktop 29.7.2, PostgreSQL 18.7, in a dedicated Compose project. Change under test: step 3 takes `LEDGER_HMAC_KEY` and `LEDGER_ADMIN_KEY` from the environment or `.env` (read by name, never sourced) and points `LEDGER_CHECKPOINT_DIR` at `.local/checkpoints`; step 4 also calls `GET /v1/reconciliation`, with the admin key sent to curl on stdin. These follow-ups were promised in the #48 and #50 reviews. OmAghera [requested changes on `56ebfaf`](https://github.com/Oct8Hacker/financial-ledger-api/pull/57#pullrequestreview-6102117854) after reviewing the diff and reported evaluations. The fixes are documented below.
 
 | Case | Setup and expected behavior | Observed | Result |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Not covered: a real posting (W3 and the money endpoints are not on `main` yet, s
 
 ### Stage 3 update: PR #57 review fixes
 
-Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Same machine and versions as above, a dedicated Compose project, fresh database per series. Changes under test: both API requests use `curl -q --noproxy '*'` against `127.0.0.1`; a `mismatch` fails when a key-independent check (`currency_totals`, `wallet_balances`, `transaction_balance`) fails, and is `INCONCLUSIVE` (exit 3) when only `hash_chain` fails under throwaway keys; only the script-managed `.local/checkpoints` is initialized, atomically and without replacing an existing anchor; throwaway keys are checked to be canonical 32-byte Base64. Each review case was also run with the script from 56ebfaf ("baseline"). Human review remains pending.
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Same machine and versions as above, a dedicated Compose project, fresh database per series. Changes under test: both API requests use `curl -q --noproxy '*'` against `127.0.0.1`; a `mismatch` fails when a key-independent check (`currency_totals`, `wallet_balances`, `transaction_balance`) fails, and is `INCONCLUSIVE` (exit 3) when only `hash_chain` fails under throwaway keys; only the script-managed `.local/checkpoints` is initialized, atomically and without replacing an existing anchor; throwaway keys are checked to be canonical 32-byte Base64. Each review case was also run with the script from 56ebfaf ("baseline"). OmAghera [re-reviewed `3e6d6a2`](https://github.com/Oct8Hacker/financial-ledger-api/pull/57#pullrequestreview-6102234681), confirmed the three original findings were addressed, and requested two further changes to step 4 reporting.
 
 | Case | Setup and expected behavior | Observed | Result |
 |---|---|---|---|
@@ -135,7 +135,7 @@ Function-level cases for the genesis writer, run against the function extracted 
 
 ### Stage 3 update: PR #57 second review
 
-Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Same machine and versions as above. Changes under test: under throwaway keys, step 4 is `INCONCLUSIVE` only when every `hash_chain` failure has the reason `hash_mismatch`; any other reason fails as a structural break. Step 4 output points at `reconciliation-body.json` or the 503 problem details and never suggests `docker compose down -v`. Each synthetic case was also run with the script from 3e6d6a2 ("baseline"). Human review remains pending.
+Evaluator: Oct8Hacker with Claude Code. Date: 2026-11-29. Same machine and versions as above. Changes under test: under throwaway keys, step 4 is `INCONCLUSIVE` only when every `hash_chain` failure has the reason `hash_mismatch`; any other reason fails as a structural break. Step 4 output points at `reconciliation-body.json` or the 503 problem details and never suggests `docker compose down -v`. Each synthetic case was also run with the script from 3e6d6a2 ("baseline"). OmAghera [approved `d08a5ae`](https://github.com/Oct8Hacker/financial-ledger-api/pull/57#pullrequestreview-6102848245) after checking Bash syntax and 12 synthetic response cases, including exit codes and the absence of reset hints.
 
 | Case | Setup and expected behavior | Observed | Result |
 |---|---|---|---|
@@ -162,7 +162,7 @@ Fixed: 14 of 14. Baseline: 3 of 14.
 
 ## simulate-transfer (Stage 3, SK-1.1–SK-1.6, TQ-7)
 
-Evaluator: coDEmaVEriCK06 with Codex. Run on 2026-11-29 on Linux with JDK 21 and Python 3.14.4. API baseline `f7f4f6d` includes W7 PR #53. The API listened on loopback and used a fresh PostgreSQL 18.7 container on a separate loopback port, a fresh genesis checkpoint and throwaway keys. The original run used an external cleanup trap and checked the server log for key values. The final runner repeated all six scenarios with the same outcomes and managed its own cleanup. Human review is pending.
+Evaluator: coDEmaVEriCK06 with Codex. Run on 2026-11-29 on Linux with JDK 21 and Python 3.14.4. API baseline `f7f4f6d` includes W7 PR #53. The API listened on loopback and used a fresh PostgreSQL 18.7 container on a separate loopback port, a fresh genesis checkpoint and throwaway keys. The original run used an external cleanup trap and checked the server log for key values. The final runner repeated all six scenarios with the same outcomes and managed its own cleanup. Oct8Hacker [approved `088d30b` on PR #62](https://github.com/Oct8Hacker/financial-ledger-api/pull/62#pullrequestreview-6104037444) after re-reviewing the portability fixes and running the Windows evaluation below.
 
 | Case | Expected | Observed | Result |
 |---|---|---|---|
@@ -197,8 +197,9 @@ The posting assertions use `GET /v1/wallets/{walletId}` and `GET /v1/wallets/{wa
 |---|---|---|
 | Windows 11, Docker Desktop, Python 3.14.7, JDK 25 | Oct8Hacker tested `89b225b` and a scratch copy with the four Windows fixes. | The PR head had startup, checkpoint and teardown failures. The scratch copy passed all six steps and exited 0. The reviewer verified that the container, temporary directory and JVM were gone. [Review](https://github.com/Oct8Hacker/financial-ledger-api/pull/62) |
 | Linux, PostgreSQL 18.7 | Local follow-up patch, with the same packaged API. | All six steps passed, including identical 311-byte replay and unchanged histories. Forced HTTP 401 at reconciliation exited 1. Both runs removed the API listener, JVM, container, database volume and checkpoint directory. Neither generated key appeared in either report. |
+| Windows 11, Docker Desktop, Python 3.14.7, JDK 25 | Oct8Hacker ran the script at `088d30b`, then forced HTTP 401 in a scratch copy by supplying a different admin key to the client. | The normal run passed all six steps and exited 0. The forced run passed the first five steps, received HTTP 401 at reconciliation and exited 1. Both runs left no container, temporary directory or JVM, and the Docker volume count was unchanged. The API port had no listener after the forced run. Neither generated key appeared in either report. [Windows results](https://github.com/Oct8Hacker/financial-ledger-api/pull/62#pullrequestreview-6104037444) |
 
-The Linux follow-up also verified the Windows Docker and process-tree command arguments with mocks, and confirmed that a Docker removal failure preserves the original Docker startup error. A live Windows run of this exact patch is pending.
+The Linux follow-up also verified the Windows Docker and process-tree command arguments with mocks, and confirmed that a Docker removal failure preserves the original Docker startup error.
 
 ## Stage 4 rehearsal (2026-11-30)
 

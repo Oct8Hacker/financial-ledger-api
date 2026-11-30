@@ -16,6 +16,8 @@ Start with the FR-5 requirement in the [SRS](SRS_Final.pdf). The API must reconc
 
 ## Show the API result
 
+Use [part 6 of the proposed Stage 4 runbook](https://github.com/Oct8Hacker/financial-ledger-api/blob/68ec8b50df278f8511ade425a91f1fd18f852f16/docs/demo/stage-4-demo.md#6-fr-5-reconciliation) for the live healthy and unauthorized requests. Stop that demo ledger using the [runbook cleanup](https://github.com/Oct8Hacker/financial-ledger-api/blob/68ec8b50df278f8511ade425a91f1fd18f852f16/docs/demo/stage-4-demo.md#cleanup-and-recovery) before running the standalone scenarios. The standalone runner starts a separate API and database.
+
 Prepare a packaged jar in advance with JDK 21 or newer. On Windows PowerShell, use `./mvnw.cmd` for the package command.
 
 ```sh
@@ -23,7 +25,7 @@ Prepare a packaged jar in advance with JDK 21 or newer. On Windows PowerShell, u
 python scripts/verify_stage3.py target/financial-ledger-api-0.0.1-SNAPSHOT.jar --suite e2e
 ```
 
-The runner creates its own PostgreSQL database, API process, keys, and genesis checkpoint. During the demo, point to E2E-05 and explain these outcomes. [Recorded E2E results](testing/e2e-results.md)
+The runner creates its own PostgreSQL database, API process, keys, and genesis checkpoint. Use E2E-05 to show the healthy response, the discrepancy, and the incomplete scan on the separate ledger. [Recorded E2E results](testing/e2e-results.md)
 
 | Condition | Expected outcome |
 |---|---|
