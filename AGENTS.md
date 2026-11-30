@@ -16,7 +16,7 @@ Core principles: ACID transactions, data integrity, idempotency, clean API desig
 | FR-4 | Immutable audit trail; corrections are reversal transactions |
 | FR-5 | Reconciliation endpoint (credits = debits, balances = ledger sums) |
 
-The full requirements are in the SRS (`docs/srs.md`, coming in Stage 1). The tech stack is **not decided yet**. Do not assume a language, framework or database until an ADR in `docs/adr/` records the decision.
+The full requirements are in the SRS: [`docs/SRS_Final.pdf`](docs/SRS_Final.pdf) is the baseline, and [`docs/srs.md`](docs/srs.md) is its entry point. The stack is **Java 21, Spring Boot 4.2 and PostgreSQL 18**, with Maven, Flyway, Checkstyle, JUnit 5 and MockMvc ([ADR-001](docs/adr/ADR-001-technology-stack.md)). Concurrency, idempotency and tamper evidence follow [ADR-002](docs/adr/ADR-002-concurrency.md), [ADR-003](docs/adr/ADR-003-idempotency.md) and [ADR-004](docs/adr/ADR-004-tamper-evidence.md). A change that departs from an ADR needs a new or updated ADR first.
 
 ## 2. Repository layout
 
@@ -26,13 +26,13 @@ CLAUDE.md          ← points Claude Code at this file
 README.md          ← project overview
 brain/             ← the team's second brain (Obsidian vault)
 skills/            ← agent skills (one folder per skill, each with SKILL.md)
-docs/              ← SRS, design docs, ADRs (docs/adr/), traceability matrix   [Stage 1–2]
+docs/              ← SRS, design docs, ADRs (docs/adr/), traceability matrix, test evidence (docs/testing/), demo runbook (docs/demo/)
 src/main/  src/test/  ← Java application code and its tests (Spring Boot, ADR-001)
 pom.xml  mvnw  .mvn/  ← Maven build and the Maven wrapper
 config/checkstyle/    ← Java lint rules
 docker-compose.yml    ← local PostgreSQL 18 for development and tests
 .github/workflows/ ← CI: validates brain and skills, lint, secret scan, Java build and tests
-scripts/           ← repo tooling (brain and skill validators)
+scripts/           ← repo tooling: brain and skill validators, Stage 3 verification and benchmark runners, demo start/stop scripts (scripts/demo/)
 tests/             ← validator regression tests (Python)
 ```
 
@@ -55,6 +55,8 @@ docker compose up -d --wait db
 4. **Money is never a float.** Use integer minor units (paise/cents) or an exact decimal type (TQ-6).
 5. **Ledger rows are never updated or deleted.** Corrections are new reversal transactions (FR-4).
 6. Link work to requirement IDs (FR-x, NFR-x, SK-x, TQ-x, and the SDLC IDs SE-x, SB-x) in commits, PRs, issues and notes.
+7. **Record significant AI sessions** as an `ai-session` note (template: `brain/templates/ai-session.md`): the goal, what worked, what failed or needed correction, and what changed after human review. A `brain/log.md` line alone is not enough. Credit AI help in commits (`Co-Authored-By`) and PR descriptions.
+8. **Anything that starts the API locally** (a skill, test runner or demo script) uses a local Docker engine only, builds the API's environment explicitly instead of inheriting `SPRING_*`, `DB_*` or JVM options, and cleans up only the resources it created. `local-check` and `scripts/demo/` show how (DEF-01, DEF-02, DEF-04).
 
 ## 4. The brain (`brain/`)
 
@@ -107,6 +109,13 @@ status: draft | reviewed
 | [`skills/brain-query`](skills/brain-query/SKILL.md) | Answering a question from the brain, or drafting a document (SRS, ADR) from it |
 
 When a task matches a skill, **open its `SKILL.md` and follow it step by step.** Every run appends a line to `brain/log.md`.
+
+Project skills (evaluated before each stage submission, TQ-7; results in [`docs/testing/skill-evaluations.md`](docs/testing/skill-evaluations.md)):
+
+| Skill | Use it when |
+|---|---|
+| [`skills/local-check`](skills/local-check/SKILL.md) | Checking that a fresh clone builds, passes its tests and serves the read-only API, including reconciliation (SK-2) |
+| [`skills/simulate-transfer`](skills/simulate-transfer/SKILL.md) | Demonstrating the API end to end on a disposable ledger: funding, transfer, replay, concurrent debits, reconciliation (SK-1) |
 
 ### 4.4 Logging
 
