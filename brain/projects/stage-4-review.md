@@ -19,7 +19,7 @@ This draft records the rehearsal evidence and the remaining work for the final t
 - The tagged Stage 3 baseline includes the ledger API, the five passing packaged-API scenarios, the product-skill evaluation, and the Stage 3 review. [v0.3 tag](https://github.com/Oct8Hacker/financial-ledger-api/tree/v0.3) · [Stage 3 review](https://github.com/Oct8Hacker/financial-ledger-api/pull/61)
 - The FR-5 walkthrough links the hash-chain note, ADR-004, W5 and W6, and the reconciliation integration tests. The ADR column also maps each work package to its design decision. [FR-5 walkthrough](../../docs/fr-5-walkthrough.md) · [Traceability matrix](../../docs/traceability-matrix.md)
 - All five packaged-API rehearsal scenarios passed, including FR-5. The local Java suite passed all six `ReconciliationIntegrationTest` cases and all three controller cases. [Stage 4 rehearsal](../../docs/testing/skill-evaluations.md#stage-4-rehearsal-2026-11-30)
-- The [Stage 4 skill evidence](../../docs/testing/skill-evaluations.md) includes the Windows product-skill rerun merged in #67 and the local rehearsal recorded here. The [proposed team runbook](https://github.com/Oct8Hacker/financial-ledger-api/blob/68ec8b50df278f8511ade425a91f1fd18f852f16/docs/demo/stage-4-demo.md) covers FR-1 through FR-5 and the skills. [Runbook PR](https://github.com/Oct8Hacker/financial-ledger-api/pull/68)
+- The [Stage 4 skill evidence](../../docs/testing/skill-evaluations.md) includes the Windows product-skill rerun merged in #67 and the local rehearsal recorded here. The [team runbook](../../docs/demo/stage-4-demo.md) covers FR-1 through FR-5 and the skills. The traceability walkthroughs cover FR-3 and FR-5, with an FR-2 outline in the runbook. [Runbook PR](https://github.com/Oct8Hacker/financial-ledger-api/pull/68)
 
 ## What did not work
 
@@ -42,12 +42,12 @@ This draft records the rehearsal evidence and the remaining work for the final t
 ## Before closing Stage 4
 
 - [ ] Record the live outcomes in the table and capture team review.
-- [ ] Replace the runbook review links with repository-relative links after #68 merges. Link the standalone FR-2 walkthrough when it lands.
+- [ ] Link the standalone FR-2 walkthrough when it lands.
 - [ ] Finalize the changelog and tag the final commit after team review.
 
 ### Live presentation record
 
-Presenters follow the proposed [running order](https://github.com/Oct8Hacker/financial-ledger-api/blob/68ec8b50df278f8511ade425a91f1fd18f852f16/docs/demo/stage-4-demo.md#running-order). Use the result column for the live presentation.
+Presenters follow the [running order](../../docs/demo/stage-4-demo.md#running-order). Use the result column for the live presentation.
 
 | Segment | Planned presenter | Live result |
 |---|---|---|
@@ -55,8 +55,8 @@ Presenters follow the proposed [running order](https://github.com/Oct8Hacker/fin
 | FR-5 API demonstration and [FR-5 walkthrough](../../docs/fr-5-walkthrough.md) | OmAghera | Pending |
 | `simulate-transfer` | coDEmaVEriCK06 | Pending |
 | `local-check` and brain query | Taneesh-Bhojawala | Pending |
-| [FR-3 walkthrough](https://github.com/Oct8Hacker/financial-ledger-api/blob/68ec8b50df278f8511ade425a91f1fd18f852f16/docs/demo/fr-3-traceability.md) | Oct8Hacker | Pending |
-| [FR-2 walkthrough outline](https://github.com/Oct8Hacker/financial-ledger-api/blob/68ec8b50df278f8511ade425a91f1fd18f852f16/docs/demo/stage-4-demo.md#9-traceability-walkthroughs) | coDEmaVEriCK06 | Pending |
+| [FR-3 walkthrough](../../docs/demo/fr-3-traceability.md) | Oct8Hacker | Pending |
+| [FR-2 walkthrough outline](../../docs/demo/stage-4-demo.md#9-traceability-walkthroughs) | coDEmaVEriCK06 | Pending |
 
 ## Links
 

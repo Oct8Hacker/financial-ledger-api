@@ -16,7 +16,7 @@ Start with the FR-5 requirement in the [SRS](SRS_Final.pdf). The API must reconc
 
 ## Show the API result
 
-Use [part 6 of the proposed Stage 4 runbook](https://github.com/Oct8Hacker/financial-ledger-api/blob/68ec8b50df278f8511ade425a91f1fd18f852f16/docs/demo/stage-4-demo.md#6-fr-5-reconciliation) for the live healthy and unauthorized requests once the runbook merges. Stop that demo ledger using the [runbook cleanup](https://github.com/Oct8Hacker/financial-ledger-api/blob/68ec8b50df278f8511ade425a91f1fd18f852f16/docs/demo/stage-4-demo.md#cleanup-and-recovery) before running the standalone scenarios. The standalone runner starts a separate API and database.
+Use [part 6 of the Stage 4 runbook](demo/stage-4-demo.md#6-fr-5-reconciliation) for the live healthy and unauthorized requests. Stop that demo ledger using the [runbook cleanup](demo/stage-4-demo.md#cleanup-and-recovery) before running the standalone scenarios. The standalone runner starts a separate API and database.
 
 Prepare a packaged jar in advance with JDK 21 or newer. On Windows PowerShell, use `./mvnw.cmd` for the package command.
 
