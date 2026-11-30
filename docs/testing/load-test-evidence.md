@@ -53,7 +53,7 @@ Ten clients each sent 100 transfers of 100 minor units using ten separate INR wa
 
 During the workload, a separate worker queried PostgreSQL’s `pg_stat_activity` for active application sessions waiting on a lock during the chain-head `SELECT ... FOR UPDATE`. It waited 150 ms after each query, so the sampling interval also included `psql` execution time. There were 28 snapshots. All 27 snapshots with active database work showed a chain-head lock wait, with up to eight sessions waiting at once.
 
-Taneesh identified `nfr1-lock-diagnostic.json` as the original aggregate output. The file link is pending. Individual request timings and timestamped lock snapshots are unavailable.
+The original JSON contains aggregate counts and timings. Individual request timings and timestamped lock snapshots are unavailable. [Original diagnostic output](evidence/nfr1-lock-diagnostic.json)
 
 [ADR-004](../adr/ADR-004-tamper-evidence.md) records that postings on different wallets still share the chain head and hold its lock through commit. The samples identify where requests queued. The contribution of lock waits to the earlier 323.917 ms and 331.476 ms p95 measurements remains unmeasured.
 
