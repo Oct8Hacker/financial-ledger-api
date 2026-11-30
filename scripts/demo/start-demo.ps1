@@ -17,11 +17,17 @@
     and never printed or exported.
 
     It records the container ID, the Docker endpoint and the JVM's process ID and start time in
-    .local\demo\state.json. stop-demo.ps1 removes only what that file names.
+    .local\demo\state.json. stop-demo.ps1 removes only what that file names. The file is held
+    with an exclusive lock from the moment it is claimed until startup has finished or failed, so a
+    stop run during startup refuses instead of consuming an incomplete record.
+
+    -PauseAfterClaimSeconds is for testing only: it holds the claimed, still-empty record that long
+    before the first resource starts.
 #>
 param(
     [int]$Port = 8080,
-    [int]$DbPort = 5433
+    [int]$DbPort = 5433,
+    [int]$PauseAfterClaimSeconds = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -85,23 +91,37 @@ $stateFile = Join-Path $state 'state.json'
 
 # Claim the demo state exclusively. Creating state.json with CreateNew is atomic, so of two starts
 # racing here exactly one wins. The other stops without touching the winner's folder or record.
+# The handle stays open with FileShare.None until startup has finished or failed: every update goes
+# through it, and stop-demo.ps1 cannot open the record (so refuses) while a start is in progress.
 New-Item -ItemType Directory -Force (Join-Path $state 'checkpoints') | Out-Null
 try {
-    $claim = [IO.File]::Open($stateFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
-    $claim.Dispose()
+    $claim = [IO.File]::Open($stateFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
 } catch [IO.IOException] {
     throw "Demo state already exists in $stateFile (an earlier demo, or another start in progress). Nothing was started. Run .\scripts\demo\stop-demo.ps1 once that demo is done."
 }
-function Save-DemoState { $record | ConvertTo-Json | Set-Content -Path $stateFile -Encoding utf8 }
+function Save-DemoState {
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($record | ConvertTo-Json))
+    $claim.SetLength(0)
+    $claim.Write($bytes, 0, $bytes.Length)
+    $claim.Flush($true)
+}
+function Close-DemoClaim { if ($claim) { $claim.Dispose() } }   # Dispose is safe to repeat
 Save-DemoState
 
 try {
+    if ($PauseAfterClaimSeconds -gt 0) { Start-Sleep -Seconds $PauseAfterClaimSeconds }
+
     $name = "ledger-demo-$([guid]::NewGuid().ToString('N').Substring(0, 12))"
     Write-Host "Starting PostgreSQL 18 ($name on 127.0.0.1:$DbPort)..."
-    $containerId = Invoke-Docker run -d --rm --name $name -p "127.0.0.1:${DbPort}:5432" `
-        -e POSTGRES_DB=ledger -e POSTGRES_USER=ledger -e POSTGRES_PASSWORD=ledger_local_only postgres:18
-    if ($LASTEXITCODE -ne 0 -or -not $containerId) { throw 'docker run failed. Is Docker Desktop running?' }
-    $record.container_id = ($containerId | Select-Object -Last 1).Trim()
+    $runOutput = @(Invoke-Docker run -d --rm --name $name -p "127.0.0.1:${DbPort}:5432" `
+        -e POSTGRES_DB=ledger -e POSTGRES_USER=ledger -e POSTGRES_PASSWORD=ledger_local_only postgres:18 2>&1 |
+        ForEach-Object { "$_" })
+    $containerId = $runOutput | Where-Object { $_ -match '^[0-9a-f]{64}$' } | Select-Object -Last 1
+    if ($LASTEXITCODE -ne 0 -or -not $containerId) {
+        $reason = $runOutput | Where-Object { $_ -match '\S' -and $_ -notmatch '^[0-9a-f]{64}$' } | Select-Object -First 1
+        throw "docker run failed: $reason"
+    }
+    $record.container_id = $containerId
     Save-DemoState
     $deadline = (Get-Date).AddSeconds(60)
     do {
@@ -167,8 +187,11 @@ try {
     $owner = (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue).OwningProcess |
         Select-Object -Unique
     if ($owner -ne $process.Id) { throw "Port $Port is not held by the demo API (process $($process.Id))." }
+    Close-DemoClaim
 } catch {
     Write-Warning "Demo startup failed: $($_.Exception.Message) Cleaning up what this run created."
+    # Release the lock first: the record is complete up to the step that failed, so stop can use it.
+    Close-DemoClaim
     & (Join-Path $PSScriptRoot 'stop-demo.ps1')
     throw
 }

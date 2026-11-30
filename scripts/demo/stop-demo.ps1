@@ -12,7 +12,8 @@
     - deletes .local\demo and the session's demo key and helper.
 
     Without a state file it changes nothing: a ledger, container or listener the demo did not create
-    is never stopped or removed.
+    is never stopped or removed. While a start still holds the record's lock it also changes nothing:
+    run it again once that start has finished or failed.
 #>
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -23,7 +24,17 @@ if (-not (Test-Path $stateFile)) {
     Write-Host 'No demo state in .local\demo\state.json: nothing to stop. Nothing else was touched.'
     return
 }
-$record = Get-Content $stateFile -Raw | ConvertFrom-Json
+# start-demo.ps1 holds state.json exclusively until startup has finished or failed. Opening it with
+# a shared read fails while that lock is held, so an incomplete record is never consumed.
+try {
+    $reader = [IO.StreamReader]::new([IO.File]::Open($stateFile, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+        [IO.FileShare]::Read))
+    try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+} catch [IO.IOException] {
+    Write-Warning 'A demo start is still in progress (state.json is locked). Nothing was changed. Run this again once it has finished or failed.'
+    return
+}
+$record = $text | ConvertFrom-Json
 $kept = @()
 
 if ($record.api_pid) {

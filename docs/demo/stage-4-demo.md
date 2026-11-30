@@ -37,7 +37,7 @@ It then:
 
 The API gets an environment built from scratch. Inherited `SPRING_*` (any spelling), `DB_*`, `LEDGER_*`, `SERVER_*` and `LOGGING_*` settings and JVM option variables are dropped, and only the demo's database, roles, keys and checkpoint folder are passed. The throwaway keys are never printed or exported to your session's environment. Your normal `docker compose` database is not touched.
 
-The container ID, Docker endpoint and the JVM's process ID and start time are recorded in `.local\demo\state.json`, so cleanup removes only what this run created. Dot-sourcing the script (the leading `. `) keeps the `Invoke-Ledger` helper in the session. The helper prints each response's status, `Location` and JSON body; `-Admin` sends the admin key without showing it.
+The container ID, Docker endpoint and the JVM's process ID and start time are recorded in `.local\demo\state.json`, so cleanup removes only what this run created. The file is claimed atomically and held with an exclusive lock until startup has finished or failed. A second start, or a stop run during startup, refuses rather than sharing or consuming an incomplete record. Dot-sourcing the script (the leading `. `) keeps the `Invoke-Ledger` helper in the session. The helper prints each response's status, `Location` and JSON body; `-Admin` sends the admin key without showing it.
 
 ## 2. FR-1: wallets and deposits
 
@@ -155,13 +155,13 @@ This reads `.local\demo\state.json` and removes only what this run recorded:
 - the container, by its recorded ID, on the recorded Docker endpoint, with its anonymous volume;
 - then `.local\demo`, the demo key and the helper.
 
-Without a state file it changes nothing. If the recorded process now belongs to another program, it is left running and `.local\demo` is kept, so you can check it. A ledger, listener or container the demo didn't create is never stopped or removed.
+Without a state file, or while a start still holds the record's lock, it changes nothing. If the recorded process now belongs to another program, it is left running and `.local\demo` is kept, so you can check it. A ledger, listener or container the demo didn't create is never stopped or removed.
 
 If something goes wrong mid-demo, run `stop-demo.ps1`, then `. .\scripts\demo\start-demo.ps1`, and restart from part 2. A fresh run takes about 30 seconds. The API log is in `.local\demo\api.log` while the demo runs.
 
 ## Isolation checks
 
-These cases were added after OmAghera's two #68 reviews, and rerun with the scripts in this folder on Windows 11 with PowerShell 7.7. The baseline is the first version of the scripts, `68ec8b5`.
+These cases were added after OmAghera's #68 reviews, and rerun with the scripts in this folder on Windows 11 with PowerShell 7.7. The baseline is the first version of the scripts, `68ec8b5`.
 
 | Case | Setup | Result | Baseline |
 |---|---|---|---|
@@ -173,5 +173,7 @@ These cases were added after OmAghera's two #68 reviews, and rerun with the scri
 | E2 Container already gone | Remove the demo container by hand, then stop | Pass: Docker confirmed "No such object", and stop removed the state | Not run |
 | E3 Existing state | A `state.json` is already present | Pass: start refused, left the file byte for byte and created no container | Not run |
 | E4 Two starts racing | Two starts in parallel, on ports 8080/5433 and 8081/5434 | Pass: exactly one won, `state.json` names the winner's port and process, the loser created nothing and left the winner alone, and one stop removed everything | Not run |
+| E5 Stop during startup | Pause a start for 20 s after it claims `state.json`, before any resource ID is saved, and run stop | Pass: stop said a start was still in progress and changed nothing. The start then finished with a complete record and a healthy API, and one stop removed everything | Not run |
+| E6 Startup fails after the claim | During that pause, bind the demo's database port with an unrelated container, so `docker run` fails | Pass: the start reported Docker's own reason ("port is already allocated"), released the lock and cleaned up through its record. No demo container or state was left, and the unrelated container was untouched | Not run |
 
 After each case, no demo container, no listener on 8080 and no `.local\demo` remained, apart from D3's deliberately kept state, which was then cleaned up. The full rehearsal also passed again: 28 of 28 checks, no `LEDGER_*` variable or key in the session environment, and no key in the API log. In E4 the winning start's PowerShell exited while its JVM kept running, and nothing waited on it: the API is started without inheriting the caller's console or pipes.
