@@ -1,0 +1,143 @@
+# Stage 4 live demo runbook
+
+This runbook demonstrates FR-1 to FR-5 live against a disposable ledger, followed by the product workflow, `local-check` and a brain query (SRS §7.1, Stage 4). Every command below was rehearsed on Windows 11 with PowerShell 7, Docker Desktop and JDK 25 against `main` at `6c91908`. All 29 checks passed, and cleanup left no container, JVM or key behind.
+
+## Running order
+
+| Part | Shows | Presenter (to confirm) | Time |
+|---|---|---|---|
+| 1. Setup, done before the audience joins | Disposable database and API | Oct8Hacker | 2 min |
+| 2. FR-1 wallets and deposits | Users, wallets, deposits, balance, history | Oct8Hacker | 3 min |
+| 3. FR-2 idempotent transfer | Transfer, exact same-key replay, new-key reference replay, lookups | Oct8Hacker | 4 min |
+| 4. FR-3 concurrent debits | Two debits of 500 from 700: one succeeds, one is rejected | Oct8Hacker | 2 min |
+| 5. FR-4 reversal and immutability | Admin reversal, reversal link, at most once, 405 on mutations | Oct8Hacker | 3 min |
+| 6. FR-5 reconciliation | All four checks pass; admin key required | OmAghera | 2 min |
+| 7. Product workflow | [`simulate-transfer`](../../skills/simulate-transfer/SKILL.md) end to end | coDEmaVEriCK06 | 3 min |
+| 8. `local-check` and brain query | [`local-check`](../../skills/local-check/SKILL.md), [`brain-query`](../../skills/brain-query/SKILL.md) | Taneesh-Bhojawala | 5 min |
+| 9. Traceability walkthroughs | FR-3 ([walkthrough](fr-3-traceability.md)), FR-2, FR-5 | Oct8Hacker, coDEmaVEriCK06, OmAghera | 8 min |
+
+## 1. Setup (before the audience joins)
+
+From the repository root, in PowerShell 7:
+
+```powershell
+.\mvnw.cmd -B -DskipTests package
+. .\scripts\demo\start-demo.ps1
+```
+
+`start-demo.ps1` starts PostgreSQL 18 as its own container (`ledger-demo-db`, `127.0.0.1:5433`, anonymous volume) and writes a genesis checkpoint to `.local\demo\checkpoints`. It generates throwaway `LEDGER_HMAC_KEY` and `LEDGER_ADMIN_KEY` values in the session, never printing them, and starts the packaged API on `127.0.0.1:8080`. Your normal `docker compose` database is not touched. Dot-sourcing it (the leading `. `) keeps the `Invoke-Ledger` helper in the session. The helper prints each response's status, `Location` and JSON body; `-Admin` sends the admin key from the environment without showing it.
+
+## 2. FR-1: wallets and deposits
+
+```powershell
+$alice = Invoke-Ledger POST /v1/users @{}
+$bob   = Invoke-Ledger POST /v1/users @{}
+$a = (Invoke-Ledger POST /v1/wallets @{ user_id = $alice.Json.id; currency = 'INR' }).Json.id
+$b = (Invoke-Ledger POST /v1/wallets @{ user_id = $bob.Json.id;   currency = 'INR' }).Json.id
+Invoke-Ledger POST "/v1/wallets/$a/deposits" @{ amount = 1000; reference_id = 'demo-deposit-a' } -Key (New-Guid).Guid
+Invoke-Ledger POST "/v1/wallets/$b/deposits" @{ amount = 100;  reference_id = 'demo-deposit-b' } -Key (New-Guid).Guid
+Invoke-Ledger GET "/v1/wallets/$a"
+Invoke-Ledger GET "/v1/wallets/$a/transactions"
+```
+
+Expect two wallets at balance `0`, then 201 for both deposits. Wallet A reads `balance: 1000`, and its history has one `deposit` credit of 1000. Point out: amounts are integers in minor units (TQ-6), and each deposit is one balanced pair against the INR funding account (FR-1.7).
+
+## 3. FR-2: idempotent transfer
+
+```powershell
+$key = (New-Guid).Guid
+$payload = @{ source_wallet_id = $a; destination_wallet_id = $b; amount = 300; reference_id = 'demo-transfer-1' }
+$t = Invoke-Ledger POST /v1/transfers $payload -Key $key        # 201 with Location
+$r = Invoke-Ledger POST /v1/transfers $payload -Key $key        # same key: replay
+$r.Raw -ceq $t.Raw                                              # True: byte-identical body
+Invoke-Ledger POST /v1/transfers $payload -Key (New-Guid).Guid  # new key, same reference: 200, nothing posted
+$changed = $payload.Clone(); $changed.amount = 301
+Invoke-Ledger POST /v1/transfers $changed -Key $key             # same key, different payload: 422
+Invoke-Ledger GET $t.Location                                   # read by ID: 200
+Invoke-Ledger GET '/v1/transfers?reference_id=demo-transfer-1'  # lookup by reference: same transfer
+Invoke-Ledger GET "/v1/wallets/$a"                              # 700
+Invoke-Ledger GET "/v1/wallets/$b"                              # 400
+```
+
+Expect 201, then 201 with the same body and `Location` (`True`), 200, 422 `idempotency-key-reused`, 200 and the same `id`. Balances end at 700 and 400: the money moved exactly once (FR-2.4, FR-2.5, FR-2.12, FR-2.14).
+
+## 4. FR-3: concurrent debits
+
+Wallet A holds 700. Two transfers of 500 run at the same time with distinct keys and references:
+
+```powershell
+$base = $global:LedgerBase
+1..2 | ForEach-Object -Parallel {
+    $body = @{ source_wallet_id = $using:a; destination_wallet_id = $using:b; amount = 500;
+        reference_id = "demo-race-$_" } | ConvertTo-Json -Compress
+    (Invoke-WebRequest -Method POST "$using:base/v1/transfers" -Body $body -ContentType 'application/json' `
+        -Headers @{ 'Idempotency-Key' = (New-Guid).Guid } -NoProxy -SkipHttpErrorCheck).StatusCode
+} -ThrottleLimit 2
+Invoke-Ledger GET "/v1/wallets/$a"   # 200
+Invoke-Ledger GET "/v1/wallets/$b"   # 900
+```
+
+Expect one `201` and one `422` (insufficient funds), in either order. Balances end at 200 and 900: no lost update, and no overdraft (FR-3.1, FR-3.2). The [FR-3 walkthrough](fr-3-traceability.md) shows why.
+
+## 5. FR-4: reversal and immutability
+
+```powershell
+Invoke-Ledger POST "$($t.Location)/reversals"          # no admin key: 401
+$rev = Invoke-Ledger POST "$($t.Location)/reversals" -Admin   # 201, a new linked transaction
+Invoke-Ledger POST "$($t.Location)/reversals" -Admin   # second reversal: 422 transfer-already-reversed
+Invoke-Ledger GET $t.Location                          # original unchanged, plus reversal_id
+Invoke-Ledger PUT $t.Location                          # 405
+Invoke-Ledger DELETE "/v1/wallets/$a/transactions"     # 405
+Invoke-Ledger GET "/v1/wallets/$a"                     # 500
+Invoke-Ledger GET "/v1/wallets/$b"                     # 600
+```
+
+Expect 401, then 201, then 422. The original transfer reads back with every field unchanged, plus `reversal_id` equal to `$rev.Json.id` (FR-4.7). PUT and DELETE return 405 with Problem Details and an `Allow` header (FR-4.2). The 300 moved back: 500 and 600 (FR-4.3, FR-4.4).
+
+## 6. FR-5: reconciliation
+
+```powershell
+Invoke-Ledger GET /v1/reconciliation -Admin
+(Invoke-Ledger GET /v1/reconciliation -Quiet).Status    # 401 without the admin key
+```
+
+Expect HTTP 200, `status: ok`, and `currency_totals`, `wallet_balances`, `transaction_balance` and `hash_chain` all `pass` with zero failures. Without the key it returns 401. Point out: the whole ledger, including the reversal, verifies against the HMAC chain and the genesis checkpoint (FR-5, ADR-004).
+
+## 7. Product workflow: simulate-transfer
+
+`simulate-transfer` brings its own disposable database and API, so stop the demo ledger first:
+
+```powershell
+.\scripts\demo\stop-demo.ps1
+python skills\simulate-transfer\scripts\simulate-transfer.py --jar target\financial-ledger-api-0.0.1-SNAPSHOT.jar
+```
+
+Expect six `[PASS]` lines and `RESULT: PASS`, exit code 0. [Recorded evaluations](../testing/skill-evaluations.md#simulate-transfer-stage-3-sk-11sk-16-tq-7).
+
+## 8. local-check and brain query
+
+```powershell
+bash skills/local-check/scripts/local-check.sh
+```
+
+Expect steps 0–4 `PASS` and `RESULT: PASS`. local-check uses your normal `docker compose` database, so it runs after the demo ledger is stopped. Then answer one question live with [`brain-query`](../../skills/brain-query/SKILL.md), for example "How does a client find a transfer after its key expires?", citing the vault notes it uses.
+
+## 9. Traceability walkthroughs
+
+- **FR-3** (concurrency): [walkthrough](fr-3-traceability.md).
+- **FR-2** (idempotency): brain note [idempotency keys](../../brain/resources/idempotency-keys.md), then [ADR-003](../adr/ADR-003-idempotency.md), then W4 and W7, then their tests. See the [traceability matrix](../traceability-matrix.md).
+- **FR-5** (reconciliation and the hash chain): brain note [ledger hash chain](../../brain/resources/ledger-hash-chain.md), then [ADR-004](../adr/ADR-004-tamper-evidence.md), then W5 and W6, then their tests.
+
+## Known limitation to state
+
+NFR-1 missed its target: the p95 was about 324–331 ms against 200 ms with 10 clients. It is recorded as a known gap in `v0.3`, and Taneesh-Bhojawala owns the investigation, starting with the single chain-head lock. [Measurements](../testing/load-test-evidence.md#nfr-1-and-nfr-2-transfer-workloads).
+
+## Cleanup and recovery
+
+```powershell
+.\scripts\demo\stop-demo.ps1
+```
+
+This stops the demo API (the real JVM, found by its port), removes `ledger-demo-db` and its anonymous volume, deletes `.local\demo` and clears the demo keys from the session. It touches nothing else.
+
+If something goes wrong mid-demo, run `stop-demo.ps1`, then `. .\scripts\demo\start-demo.ps1`, and restart from part 2. A fresh run takes about 30 seconds. The API log is in `.local\demo\api.log` while the demo runs.
