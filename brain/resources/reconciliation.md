@@ -108,3 +108,4 @@ Acceptance cases for future implementation:
 - Cited by [Stage 2 design](../../docs/design.md)
 - Cited by [ADR-004](../../docs/adr/ADR-004-tamper-evidence.md)
 - Cited by [ADR-002](../../docs/adr/ADR-002-concurrency.md)
+- DEMO ONLY (deliberate CI failure, do not merge): see [[this-note-does-not-exist]]
